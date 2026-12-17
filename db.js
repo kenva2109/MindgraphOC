@@ -1,57 +1,53 @@
-/* =========================================================
-   db.js - Tầng lưu trữ IndexedDB (DB v2 - tương thích ngược v1)
-   Stores:
-     - settings        (keyPath: 'key')  : homeConfig, appSettings, glossary, clipboard, moduleUI...
-     - folders         (keyPath: 'id')   : Thư mục Mindgraph
-     - graphs          (keyPath: 'id')   : Đồ thị Mindgraph
-     - media           (keyPath: 'id')   : Ảnh Blob dùng chung cho toàn hệ thống
-     - mindflow_items  (keyPath: 'id')   : Nội dung cốt lõi Mindflow
-     - mindflow_tags   (keyPath: 'id')   : Danh sách tag Mindflow
-     - lorenet_records (keyPath: 'id')   : Nội dung cốt lõi Lorenet
-   ========================================================= */
+/* db.js - Tầng lưu trữ IndexedDB (DB v3 - Đa OU, tương thích v1/v2) */
 (function (global) {
     const DB_NAME = 'MindGraphDB';
-    const DB_VERSION = 2;
+    const DB_VERSION = 3;
     let dbPromise = null;
+
+    function ensureIndex(store, name, keyPath) {
+        if (!store.indexNames.contains(name)) store.createIndex(name, keyPath, { unique: false });
+    }
 
     function openDB() {
         if (dbPromise) return dbPromise;
         dbPromise = new Promise((resolve, reject) => {
-            if (!('indexedDB' in global)) {
-                reject(new Error('Trình duyệt không hỗ trợ IndexedDB.'));
-                return;
-            }
+            if (!('indexedDB' in global)) { reject(new Error('Trình duyệt không hỗ trợ IndexedDB.')); return; }
             const req = indexedDB.open(DB_NAME, DB_VERSION);
             req.onupgradeneeded = (e) => {
                 const db = e.target.result;
-                if (!db.objectStoreNames.contains('settings')) {
-                    db.createObjectStore('settings', { keyPath: 'key' });
-                }
-                if (!db.objectStoreNames.contains('folders')) {
-                    const fs = db.createObjectStore('folders', { keyPath: 'id' });
-                    fs.createIndex('updatedAt', 'updatedAt', { unique: false });
-                }
-                if (!db.objectStoreNames.contains('graphs')) {
-                    const gs = db.createObjectStore('graphs', { keyPath: 'id' });
-                    gs.createIndex('folderId', 'folderId', { unique: false });
-                    gs.createIndex('updatedAt', 'updatedAt', { unique: false });
-                }
-                if (!db.objectStoreNames.contains('media')) {
-                    db.createObjectStore('media', { keyPath: 'id' });
-                }
-                if (!db.objectStoreNames.contains('mindflow_items')) {
-                    const mfi = db.createObjectStore('mindflow_items', { keyPath: 'id' });
-                    mfi.createIndex('updatedAt', 'updatedAt', { unique: false });
-                }
+                const tx = e.target.transaction;
+
+                if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+
+                const ouStore = db.objectStoreNames.contains('ous') ? tx.objectStore('ous') : db.createObjectStore('ous', { keyPath: 'id' });
+                ensureIndex(ouStore, 'order', 'order'); ensureIndex(ouStore, 'updatedAt', 'updatedAt');
+
+                const folderStore = db.objectStoreNames.contains('folders') ? tx.objectStore('folders') : db.createObjectStore('folders', { keyPath: 'id' });
+                ensureIndex(folderStore, 'ouId', 'ouId'); ensureIndex(folderStore, 'updatedAt', 'updatedAt');
+
+                const graphStore = db.objectStoreNames.contains('graphs') ? tx.objectStore('graphs') : db.createObjectStore('graphs', { keyPath: 'id' });
+                ensureIndex(graphStore, 'ouId', 'ouId'); ensureIndex(graphStore, 'folderId', 'folderId'); ensureIndex(graphStore, 'updatedAt', 'updatedAt');
+
+                const mfiStore = db.objectStoreNames.contains('mindflow_items') ? tx.objectStore('mindflow_items') : db.createObjectStore('mindflow_items', { keyPath: 'id' });
+                ensureIndex(mfiStore, 'ouId', 'ouId'); ensureIndex(mfiStore, 'createdAt', 'createdAt'); ensureIndex(mfiStore, 'updatedAt', 'updatedAt');
+
+                const mftStore = db.objectStoreNames.contains('mindflow_themes') ? tx.objectStore('mindflow_themes') : db.createObjectStore('mindflow_themes', { keyPath: 'id' });
+                ensureIndex(mftStore, 'ouId', 'ouId'); ensureIndex(mftStore, 'updatedAt', 'updatedAt');
+
                 if (!db.objectStoreNames.contains('mindflow_tags')) {
-                    const mft = db.createObjectStore('mindflow_tags', { keyPath: 'id' });
-                    mft.createIndex('name', 'name', { unique: false });
+                    ensureIndex(db.createObjectStore('mindflow_tags', { keyPath: 'id' }), 'name', 'name');
                 }
-                if (!db.objectStoreNames.contains('lorenet_records')) {
-                    const ln = db.createObjectStore('lorenet_records', { keyPath: 'id' });
-                    ln.createIndex('type', 'type', { unique: false });
-                    ln.createIndex('updatedAt', 'updatedAt', { unique: false });
-                }
+
+                const ctlFolderStore = db.objectStoreNames.contains('ctl_folders') ? tx.objectStore('ctl_folders') : db.createObjectStore('ctl_folders', { keyPath: 'id' });
+                ensureIndex(ctlFolderStore, 'ouId', 'ouId'); ensureIndex(ctlFolderStore, 'updatedAt', 'updatedAt');
+
+                const ctlDocStore = db.objectStoreNames.contains('ctl_docs') ? tx.objectStore('ctl_docs') : db.createObjectStore('ctl_docs', { keyPath: 'id' });
+                ensureIndex(ctlDocStore, 'ouId', 'ouId'); ensureIndex(ctlDocStore, 'folderId', 'folderId'); ensureIndex(ctlDocStore, 'updatedAt', 'updatedAt');
+
+                const lnStore = db.objectStoreNames.contains('lorenet_records') ? tx.objectStore('lorenet_records') : db.createObjectStore('lorenet_records', { keyPath: 'id' });
+                ensureIndex(lnStore, 'ouId', 'ouId'); ensureIndex(lnStore, 'type', 'type'); ensureIndex(lnStore, 'updatedAt', 'updatedAt');
+
+                if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'id' });
             };
             req.onsuccess = () => resolve(req.result);
             req.onerror = () => reject(req.error || new Error('Không thể mở IndexedDB.'));
@@ -60,12 +56,8 @@
     }
 
     function reqToPromise(req) {
-        return new Promise((resolve, reject) => {
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-        });
+        return new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
     }
-
     function txDone(tx) {
         return new Promise((resolve, reject) => {
             tx.oncomplete = () => resolve();
@@ -73,118 +65,129 @@
             tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
         });
     }
-
     async function getStore(storeName, mode = 'readonly') {
         const db = await openDB();
         const tx = db.transaction(storeName, mode);
         return { tx, store: tx.objectStore(storeName) };
     }
-
-    async function getAllFromStore(storeName) {
+    async function getAll(storeName) { return await reqToPromise((await getStore(storeName, 'readonly')).store.getAll()); }
+    async function getByOu(storeName, ouId) {
         const { store } = await getStore(storeName, 'readonly');
-        return await reqToPromise(store.getAll());
+        if (store.indexNames.contains('ouId')) return await reqToPromise(store.index('ouId').getAll(ouId));
+        return (await reqToPromise(store.getAll())).filter((x) => x.ouId === ouId);
     }
-
-    async function putInStore(storeName, record) {
-        const { tx, store } = await getStore(storeName, 'readwrite');
-        store.put(record);
-        await txDone(tx);
-    }
-
-    async function putBulkInStore(storeName, records) {
+    async function getOne(storeName, id) { return await reqToPromise((await getStore(storeName, 'readonly')).store.get(id)); }
+    async function putOne(storeName, record) { const { tx, store } = await getStore(storeName, 'readwrite'); store.put(record); await txDone(tx); }
+    async function putBulk(storeName, records) {
         if (!records || records.length === 0) return;
         const { tx, store } = await getStore(storeName, 'readwrite');
         records.forEach((r) => store.put(r));
         await txDone(tx);
     }
-
-    async function deleteInStore(storeName, id) {
-        const { tx, store } = await getStore(storeName, 'readwrite');
-        store.delete(id);
-        await txDone(tx);
+    async function deleteOne(storeName, id) { const { tx, store } = await getStore(storeName, 'readwrite'); store.delete(id); await txDone(tx); }
+    async function deleteByIndexInTx(store, indexName, keyValue) {
+        const keys = await reqToPromise(store.index(indexName).getAllKeys(keyValue));
+        keys.forEach((k) => store.delete(k));
+        return keys;
     }
 
     const MindGraphDB = {
-        DB_NAME,
-        DB_VERSION,
-        open: openDB,
+        DB_NAME, DB_VERSION, open: openDB,
 
-        // --- Settings ---
-        async getSetting(key, defaultValue = null) {
-            const { store } = await getStore('settings', 'readonly');
-            const rec = await reqToPromise(store.get(key));
-            return rec !== undefined ? rec.value : defaultValue;
-        },
-        async setSetting(key, value) {
-            await putInStore('settings', { key, value });
-        },
-        async deleteSetting(key) {
-            await deleteInStore('settings', key);
+        async getSetting(key, defaultValue = null) { const rec = await getOne('settings', key); return rec !== undefined ? rec.value : defaultValue; },
+        async setSetting(key, value) { await putOne('settings', { key, value }); },
+        async deleteSetting(key) { await deleteOne('settings', key); },
+
+        async getAllOUs() { return (await getAll('ous')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async getOU(id) { return await getOne('ous', id); },
+        async putOU(ou) { await putOne('ous', ou); },
+        async putOUsBulk(ous) { await putBulk('ous', ous); },
+        async deleteOUCascade(ouId) {
+            const db = await openDB();
+            const stores = ['ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records'];
+            const tx = db.transaction(stores, 'readwrite');
+            tx.objectStore('ous').delete(ouId);
+            await Promise.all([
+                deleteByIndexInTx(tx.objectStore('folders'), 'ouId', ouId),
+                deleteByIndexInTx(tx.objectStore('graphs'), 'ouId', ouId),
+                deleteByIndexInTx(tx.objectStore('mindflow_items'), 'ouId', ouId),
+                deleteByIndexInTx(tx.objectStore('mindflow_themes'), 'ouId', ouId),
+                deleteByIndexInTx(tx.objectStore('ctl_folders'), 'ouId', ouId),
+                deleteByIndexInTx(tx.objectStore('ctl_docs'), 'ouId', ouId),
+                deleteByIndexInTx(tx.objectStore('lorenet_records'), 'ouId', ouId)
+            ]);
+            await txDone(tx);
         },
 
-        // --- Mindgraph Folders ---
-        async getAllFolders() {
-            const list = await getAllFromStore('folders');
-            return list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        },
-        async putFolder(folder) { await putInStore('folders', folder); },
-        async putFoldersBulk(folders) { await putBulkInStore('folders', folders); },
-        async deleteFolder(id) { await deleteInStore('folders', id); },
+        async getAllFolders() { return (await getAll('folders')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async getFoldersByOU(ouId) { return (await getByOu('folders', ouId)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async putFolder(folder) { await putOne('folders', folder); },
+        async putFoldersBulk(folders) { await putBulk('folders', folders); },
+        async deleteFolder(id) { await deleteOne('folders', id); },
 
-        // --- Mindgraph Graphs ---
-        async getAllGraphs() {
-            const list = await getAllFromStore('graphs');
-            return list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-        },
-        async getGraph(id) {
-            const { store } = await getStore('graphs', 'readonly');
-            return await reqToPromise(store.get(id));
-        },
-        async putGraph(graph) { await putInStore('graphs', graph); },
-        async putGraphsBulk(graphs) { await putBulkInStore('graphs', graphs); },
-        async deleteGraph(id) { await deleteInStore('graphs', id); },
+        async getAllGraphs() { return (await getAll('graphs')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async getGraphsByOU(ouId) { return (await getByOu('graphs', ouId)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async getGraph(id) { return await getOne('graphs', id); },
+        async putGraph(graph) { await putOne('graphs', graph); },
+        async putGraphsBulk(graphs) { await putBulk('graphs', graphs); },
+        async deleteGraph(id) { await deleteOne('graphs', id); },
         async deleteGraphsByFolder(folderId) {
             const db = await openDB();
             const tx = db.transaction('graphs', 'readwrite');
-            const store = tx.objectStore('graphs');
-            const idx = store.index('folderId');
-            const keys = await reqToPromise(idx.getAllKeys(folderId));
-            keys.forEach((k) => store.delete(k));
+            const keys = await deleteByIndexInTx(tx.objectStore('graphs'), 'folderId', folderId);
             await txDone(tx);
             return keys;
         },
 
-        // --- Mindflow Core ---
-        async getAllMindflowItems() { return await getAllFromStore('mindflow_items'); },
-        async putMindflowItem(item) { await putInStore('mindflow_items', item); },
-        async deleteMindflowItem(id) { await deleteInStore('mindflow_items', id); },
-        async getAllMindflowTags() { return await getAllFromStore('mindflow_tags'); },
-        async putMindflowTag(tag) { await putInStore('mindflow_tags', tag); },
-        async deleteMindflowTag(id) { await deleteInStore('mindflow_tags', id); },
+        async getAllMindflowItems() { return await getAll('mindflow_items'); },
+        async getMindflowItemsByOU(ouId) { return await getByOu('mindflow_items', ouId); },
+        async getMindflowItem(id) { return await getOne('mindflow_items', id); },
+        async putMindflowItem(item) { await putOne('mindflow_items', item); },
+        async putMindflowItemsBulk(items) { await putBulk('mindflow_items', items); },
 
-        // --- Lorenet Core ---
-        async getAllLorenetRecords() { return await getAllFromStore('lorenet_records'); },
-        async putLorenetRecord(rec) { await putInStore('lorenet_records', rec); },
-        async deleteLorenetRecord(id) { await deleteInStore('lorenet_records', id); },
+        async getAllMindflowThemes() { return await getAll('mindflow_themes'); },
+        async getMindflowThemesByOU(ouId) { return await getByOu('mindflow_themes', ouId); },
+        async getMindflowTheme(id) { return await getOne('mindflow_themes', id); },
+        async putMindflowTheme(theme) { await putOne('mindflow_themes', theme); },
+        async putMindflowThemesBulk(themes) { await putBulk('mindflow_themes', themes); },
+        async deleteMindflowTheme(id) { await deleteOne('mindflow_themes', id); },
 
-        // --- Media (Blobs) ---
-        async putMedia(blob, customId = null) {
+        async getAllCtlFolders() { return (await getAll('ctl_folders')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async getCtlFoldersByOU(ouId) { return (await getByOu('ctl_folders', ouId)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async putCtlFolder(folder) { await putOne('ctl_folders', folder); },
+        async putCtlFoldersBulk(folders) { await putBulk('ctl_folders', folders); },
+        async deleteCtlFolder(id) { await deleteOne('ctl_folders', id); },
+
+        async getAllCtlDocs() { return (await getAll('ctl_docs')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async getCtlDocsByOU(ouId) { return (await getByOu('ctl_docs', ouId)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
+        async getCtlDoc(id) { return await getOne('ctl_docs', id); },
+        async putCtlDoc(doc) { await putOne('ctl_docs', doc); },
+        async putCtlDocsBulk(docs) { await putBulk('ctl_docs', docs); },
+        async deleteCtlDoc(id) { await deleteOne('ctl_docs', id); },
+        async deleteCtlDocsByFolder(folderId) {
+            const db = await openDB();
+            const tx = db.transaction('ctl_docs', 'readwrite');
+            const keys = await deleteByIndexInTx(tx.objectStore('ctl_docs'), 'folderId', folderId);
+            await txDone(tx);
+            return keys;
+        },
+
+        async getAllLorenetRecords() { return await getAll('lorenet_records'); },
+        async getLorenetRecordsByOU(ouId) { return await getByOu('lorenet_records', ouId); },
+        async putLorenetRecord(rec) { await putOne('lorenet_records', rec); },
+        async deleteLorenetRecord(id) { await deleteOne('lorenet_records', id); },
+
+        async putMedia(blob, customId = null, extraName = '') {
             const id = customId || ('m_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
-            const record = {
-                id,
-                blob,
+            await putOne('media', {
+                id, blob, name: extraName || blob.name || '',
                 mimeType: blob.type || 'application/octet-stream',
-                size: blob.size || 0,
-                createdAt: Date.now()
-            };
-            await putInStore('media', record);
+                size: blob.size || 0, createdAt: Date.now()
+            });
             return id;
         },
-        async getMedia(id) {
-            const { store } = await getStore('media', 'readonly');
-            return await reqToPromise(store.get(id));
-        },
-        async getAllMedia() { return await getAllFromStore('media'); },
+        async getMedia(id) { return await getOne('media', id); },
+        async getAllMedia() { return await getAll('media'); },
         async deleteMediaBulk(ids) {
             if (!ids || ids.length === 0) return;
             const { tx, store } = await getStore('media', 'readwrite');
@@ -192,210 +195,150 @@
             await txDone(tx);
         },
 
-        // --- Atomic Full Replace (Full-Web Restore) ---
-        async replaceFullWeb({
-            homeConfig,
-            mindgraphSettings,
-            glossary,
-            folders,
-            graphs,
-            mindflowItems,
-            mindflowTags,
-            lorenetRecords,
-            lorenetMeta,
-            mediaItems
-        }) {
+        async replaceFullWeb({ homeConfig, userProfile, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
             const db = await openDB();
-            const stores = ['settings', 'folders', 'graphs', 'media', 'mindflow_items', 'mindflow_tags', 'lorenet_records'];
+            const stores = ['settings', 'ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records', 'media'];
             const tx = db.transaction(stores, 'readwrite');
             stores.forEach((s) => tx.objectStore(s).clear());
+            if (homeConfig) tx.objectStore('settings').put({ key: 'homeConfig', value: homeConfig });
+            if (userProfile) tx.objectStore('settings').put({ key: 'userProfile', value: userProfile });
+            (ous || []).forEach((o, i) => { if (o.order === undefined) o.order = i; tx.objectStore('ous').put(o); });
+            (folders || []).forEach((f, i) => { if (f.order === undefined) f.order = i; tx.objectStore('folders').put(f); });
+            (graphs || []).forEach((g, i) => { if (g.order === undefined) g.order = i; tx.objectStore('graphs').put(g); });
+            (mindflowItems || []).forEach((it) => tx.objectStore('mindflow_items').put(it));
+            (mindflowThemes || []).forEach((th) => tx.objectStore('mindflow_themes').put(th));
+            (ctlFolders || []).forEach((cf, i) => { if (cf.order === undefined) cf.order = i; tx.objectStore('ctl_folders').put(cf); });
+            (ctlDocs || []).forEach((cd, i) => { if (cd.order === undefined) cd.order = i; tx.objectStore('ctl_docs').put(cd); });
+            (lorenetRecords || []).forEach((lr) => tx.objectStore('lorenet_records').put(lr));
+            (mediaItems || []).forEach((m) => tx.objectStore('media').put({ id: m.id, blob: m.blob, name: m.name || '', mimeType: m.mimeType || m.blob.type || 'application/octet-stream', size: m.blob.size || 0, createdAt: m.createdAt || Date.now() }));
+            await txDone(tx);
+        },
 
-            const sStore = tx.objectStore('settings');
-            if (homeConfig) sStore.put({ key: 'homeConfig', value: homeConfig });
-            sStore.put({ key: 'appSettings', value: mindgraphSettings || {} });
-            sStore.put({ key: 'glossary', value: glossary || { abbr: [], kw: [] } });
-            if (lorenetMeta) sStore.put({ key: 'lorenetMeta', value: lorenetMeta });
+        async replaceCoreAllOUs({ coreOUs, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
+            const existingOUs = await this.getAllOUs();
+            const existingFolders = await this.getAllFolders();
+            const existingGraphs = await this.getAllGraphs();
+            const ouMap = new Map(existingOUs.map((o) => [o.id, o]));
+            const folderUiMap = new Map(existingFolders.map((f) => [f.id, { icon: f.icon || '', fileBg: f.fileBg || '', fileOverlayColor: f.fileOverlayColor || '#ffffff', fileOverlayOpacity: f.fileOverlayOpacity ?? 0.75 }]));
+            const graphUiMap = new Map(existingGraphs.map((g) => [g.id, { thumb: g.thumb || '' }]));
 
-            const fStore = tx.objectStore('folders');
+            const db = await openDB();
+            const stores = ['ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records', 'media'];
+            const tx = db.transaction(stores, 'readwrite');
+            ['ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records'].forEach((s) => tx.objectStore(s).clear());
+
+            (coreOUs || []).forEach((co, idx) => {
+                const prev = ouMap.get(co.id);
+                tx.objectStore('ous').put(MigrationEngine.normalizeOU({
+                    id: co.id, name: co.name, order: co.order ?? idx,
+                    pinned: prev ? prev.pinned : (co.pinned ?? idx < 5),
+                    icon: prev ? prev.icon : '',
+                    hubConfig: prev ? prev.hubConfig : undefined,
+                    mindgraphSettings: prev ? prev.mindgraphSettings : undefined,
+                    mindflowUI: prev ? prev.mindflowUI : undefined,
+                    glossary: co.glossary || (prev ? prev.glossary : { abbr: [], kw: [] }),
+                    lorenetMeta: co.lorenetMeta || (prev ? prev.lorenetMeta : {}),
+                    createdAt: co.createdAt || prev?.createdAt || Date.now(),
+                    updatedAt: co.updatedAt || Date.now()
+                }, idx));
+            });
+
+            (folders || []).forEach((f, i) => tx.objectStore('folders').put(Object.assign({}, f, folderUiMap.get(f.id) || { icon: '', fileBg: '', fileOverlayColor: '#ffffff', fileOverlayOpacity: 0.75 }, { order: f.order ?? i })));
+            (graphs || []).forEach((g, i) => tx.objectStore('graphs').put(Object.assign({}, g, graphUiMap.get(g.id) || { thumb: '' }, { order: g.order ?? i })));
+            (mindflowItems || []).forEach((it) => tx.objectStore('mindflow_items').put(it));
+            (mindflowThemes || []).forEach((th) => tx.objectStore('mindflow_themes').put(th));
+            (ctlFolders || []).forEach((cf, i) => tx.objectStore('ctl_folders').put(Object.assign({}, cf, { order: cf.order ?? i })));
+            (ctlDocs || []).forEach((cd, i) => tx.objectStore('ctl_docs').put(Object.assign({}, cd, { order: cd.order ?? i })));
+            (lorenetRecords || []).forEach((lr) => tx.objectStore('lorenet_records').put(lr));
+            (mediaItems || []).forEach((m) => tx.objectStore('media').put({ id: m.id, blob: m.blob, name: m.name || '', mimeType: m.mimeType || m.blob.type || 'application/octet-stream', size: m.blob.size || 0, createdAt: m.createdAt || Date.now() }));
+            await txDone(tx);
+        },
+
+        async replaceMindgraphCoreForOU(ouId, { folders, graphs, glossary, mediaItems, preserveLocalUI = true }) {
+            const existingFolders = preserveLocalUI ? await this.getFoldersByOU(ouId) : [];
+            const existingGraphs = preserveLocalUI ? await this.getGraphsByOU(ouId) : [];
+            const folderUiMap = new Map(existingFolders.map((f) => [f.id, { icon: f.icon || '', fileBg: f.fileBg || '', fileOverlayColor: f.fileOverlayColor || '#ffffff', fileOverlayOpacity: f.fileOverlayOpacity ?? 0.75 }]));
+            const graphUiMap = new Map(existingGraphs.map((g) => [g.id, { thumb: g.thumb || '' }]));
+            const ouRec = await this.getOU(ouId);
+
+            const db = await openDB();
+            const tx = db.transaction(['folders', 'graphs', 'ous', 'media'], 'readwrite');
+            await deleteByIndexInTx(tx.objectStore('folders'), 'ouId', ouId);
+            await deleteByIndexInTx(tx.objectStore('graphs'), 'ouId', ouId);
+
             (folders || []).forEach((f, idx) => {
-                if (f.order === undefined) f.order = idx;
-                fStore.put(f);
+                const ui = preserveLocalUI ? (folderUiMap.get(f.id) || { icon: '', fileBg: '', fileOverlayColor: '#ffffff', fileOverlayOpacity: 0.75 }) : { icon: f.icon || '', fileBg: f.fileBg || '', fileOverlayColor: f.fileOverlayColor || '#ffffff', fileOverlayOpacity: f.fileOverlayOpacity ?? 0.75 };
+                tx.objectStore('folders').put({ id: f.id, ouId, name: f.name || 'Không tên', order: f.order ?? idx, updatedAt: f.updatedAt || Date.now(), ...ui });
             });
-
-            const gStore = tx.objectStore('graphs');
             (graphs || []).forEach((g, idx) => {
-                if (g.order === undefined) g.order = idx;
-                gStore.put(g);
+                const ui = preserveLocalUI ? (graphUiMap.get(g.id) || { thumb: '' }) : { thumb: g.thumb || '' };
+                tx.objectStore('graphs').put({ id: g.id, ouId, folderId: g.folderId, name: g.name || 'Không tên', order: g.order ?? idx, updatedAt: g.updatedAt || Date.now(), nodes: g.nodes || {}, edges: g.edges || [], subgraphs: g.subgraphs || {}, ...ui });
             });
-
-            const mfiStore = tx.objectStore('mindflow_items');
-            (mindflowItems || []).forEach((it) => mfiStore.put(it));
-
-            const mftStore = tx.objectStore('mindflow_tags');
-            (mindflowTags || []).forEach((t) => mftStore.put(t));
-
-            const lnStore = tx.objectStore('lorenet_records');
-            (lorenetRecords || []).forEach((r) => lnStore.put(r));
-
-            const mStore = tx.objectStore('media');
-            (mediaItems || []).forEach((m) => {
-                mStore.put({
-                    id: m.id,
-                    blob: m.blob,
-                    mimeType: m.mimeType || m.blob.type || 'application/octet-stream',
-                    size: m.blob.size || 0,
-                    createdAt: m.createdAt || Date.now()
-                });
-            });
-
+            if (ouRec && glossary) { ouRec.glossary = glossary; ouRec.updatedAt = Date.now(); tx.objectStore('ous').put(ouRec); }
+            (mediaItems || []).forEach((m) => tx.objectStore('media').put({ id: m.id, blob: m.blob, name: m.name || '', mimeType: m.mimeType || m.blob.type || 'application/octet-stream', size: m.blob.size || 0, createdAt: m.createdAt || Date.now() }));
             await txDone(tx);
         },
 
-        // --- Atomic Scoped Replace: Mindgraph Core Only (Preserves Home/UI/Other Modules) ---
-        async replaceMindgraphCore({ folders, graphs, glossary, mediaItems, preserveLocalUI = true }) {
-            const existingFolders = preserveLocalUI ? await this.getAllFolders() : [];
-            const existingGraphs = preserveLocalUI ? await this.getAllGraphs() : [];
-            const folderUiMap = new Map(existingFolders.map((f) => [f.id, {
-                icon: f.icon || '',
-                fileBg: f.fileBg || '',
-                fileOverlayColor: f.fileOverlayColor || '#ffffff',
-                fileOverlayOpacity: f.fileOverlayOpacity ?? 0.75
-            }]));
-            const graphUiMap = new Map(existingGraphs.map((g) => [g.id, {
-                thumb: g.thumb || ''
-            }]));
-
+        async replaceMindflowCoreForOU(ouId, { items, themes, mediaItems }) {
             const db = await openDB();
-            const tx = db.transaction(['folders', 'graphs', 'settings', 'media'], 'readwrite');
-            const fStore = tx.objectStore('folders');
-            const gStore = tx.objectStore('graphs');
-            const sStore = tx.objectStore('settings');
-            const mStore = tx.objectStore('media');
+            const tx = db.transaction(['mindflow_items', 'mindflow_themes', 'media'], 'readwrite');
+            await deleteByIndexInTx(tx.objectStore('mindflow_items'), 'ouId', ouId);
+            await deleteByIndexInTx(tx.objectStore('mindflow_themes'), 'ouId', ouId);
 
-            fStore.clear();
-            gStore.clear();
+            const targetHlId = 'theme_hl_' + ouId;
+            const hlIdAliases = new Set();
+            let hasHlTheme = false;
 
-            (folders || []).forEach((f, idx) => {
-                const ui = folderUiMap.get(f.id) || {
-                    icon: '',
-                    fileBg: '',
-                    fileOverlayColor: '#ffffff',
-                    fileOverlayOpacity: 0.75
-                };
-                fStore.put({
-                    id: f.id,
-                    name: f.name || 'Không tên',
-                    order: f.order ?? idx,
-                    updatedAt: f.updatedAt || Date.now(),
-                    ...ui
-                });
+            (themes || []).forEach((th) => {
+                const copy = Object.assign({}, th, { ouId });
+                if (copy.isSystemHighlight) { hlIdAliases.add(copy.id); copy.id = targetHlId; copy.name = 'Highlight'; hasHlTheme = true; }
+                tx.objectStore('mindflow_themes').put(copy);
             });
-
-            (graphs || []).forEach((g, idx) => {
-                const ui = graphUiMap.get(g.id) || { thumb: '' };
-                gStore.put({
-                    id: g.id,
-                    folderId: g.folderId,
-                    name: g.name || 'Không tên',
-                    order: g.order ?? idx,
-                    updatedAt: g.updatedAt || Date.now(),
-                    nodes: g.nodes || {},
-                    edges: g.edges || [],
-                    subgraphs: g.subgraphs || {},
-                    ...ui
-                });
-            });
-
-            if (glossary) {
-                sStore.put({ key: 'glossary', value: glossary });
+            if (!hasHlTheme) {
+                tx.objectStore('mindflow_themes').put({ id: targetHlId, ouId, name: 'Highlight', isSystemHighlight: true, coreTitle: 'Highlight — Core', coreContent: '', createdAt: Date.now(), updatedAt: Date.now() });
             }
-
-            (mediaItems || []).forEach((m) => {
-                mStore.put({
-                    id: m.id,
-                    blob: m.blob,
-                    mimeType: m.mimeType || m.blob.type || 'application/octet-stream',
-                    size: m.blob.size || 0,
-                    createdAt: m.createdAt || Date.now()
-                });
+            (items || []).forEach((it) => {
+                const copy = Object.assign({}, it, { ouId });
+                copy.themeIds = (copy.themeIds || []).map((tid) => hlIdAliases.has(tid) ? targetHlId : tid);
+                if (copy.highlighted && !copy.themeIds.includes(targetHlId)) copy.themeIds.push(targetHlId);
+                tx.objectStore('mindflow_items').put(copy);
             });
-
+            (mediaItems || []).forEach((m) => tx.objectStore('media').put({ id: m.id, blob: m.blob, name: m.name || '', mimeType: m.mimeType || m.blob.type || 'application/octet-stream', size: m.blob.size || 0, createdAt: m.createdAt || Date.now() }));
             await txDone(tx);
         },
 
-        // --- Atomic Scoped Replace: Mindflow Core Only ---
-        async replaceMindflowCore({ items, tags, mediaItems }) {
+        async replaceCtlCoreForOU(ouId, { folders, docs, mediaItems }) {
             const db = await openDB();
-            const tx = db.transaction(['mindflow_items', 'mindflow_tags', 'media'], 'readwrite');
-            const iStore = tx.objectStore('mindflow_items');
-            const tStore = tx.objectStore('mindflow_tags');
-            const mStore = tx.objectStore('media');
-
-            iStore.clear();
-            tStore.clear();
-
-            (items || []).forEach((it) => iStore.put(it));
-            (tags || []).forEach((t) => tStore.put(t));
-            (mediaItems || []).forEach((m) => {
-                mStore.put({
-                    id: m.id,
-                    blob: m.blob,
-                    mimeType: m.mimeType || m.blob.type || 'application/octet-stream',
-                    size: m.blob.size || 0,
-                    createdAt: m.createdAt || Date.now()
-                });
-            });
-
+            const tx = db.transaction(['ctl_folders', 'ctl_docs', 'media'], 'readwrite');
+            await deleteByIndexInTx(tx.objectStore('ctl_folders'), 'ouId', ouId);
+            await deleteByIndexInTx(tx.objectStore('ctl_docs'), 'ouId', ouId);
+            (folders || []).forEach((f, i) => tx.objectStore('ctl_folders').put(Object.assign({}, f, { ouId, order: f.order ?? i })));
+            (docs || []).forEach((d, i) => tx.objectStore('ctl_docs').put(Object.assign({}, d, { ouId, order: d.order ?? i })));
+            (mediaItems || []).forEach((m) => tx.objectStore('media').put({ id: m.id, blob: m.blob, name: m.name || '', mimeType: m.mimeType || m.blob.type || 'application/octet-stream', size: m.blob.size || 0, createdAt: m.createdAt || Date.now() }));
             await txDone(tx);
         },
 
-        // --- Atomic Scoped Replace: Lorenet Core Only ---
-        async replaceLorenetCore({ records, meta, mediaItems }) {
+        async replaceLorenetCoreForOU(ouId, { records, meta, mediaItems }) {
+            const ouRec = await this.getOU(ouId);
             const db = await openDB();
-            const tx = db.transaction(['lorenet_records', 'settings', 'media'], 'readwrite');
-            const rStore = tx.objectStore('lorenet_records');
-            const sStore = tx.objectStore('settings');
-            const mStore = tx.objectStore('media');
-
-            rStore.clear();
-            (records || []).forEach((r) => rStore.put(r));
-            if (meta !== undefined) {
-                sStore.put({ key: 'lorenetMeta', value: meta });
-            }
-            (mediaItems || []).forEach((m) => {
-                mStore.put({
-                    id: m.id,
-                    blob: m.blob,
-                    mimeType: m.mimeType || m.blob.type || 'application/octet-stream',
-                    size: m.blob.size || 0,
-                    createdAt: m.createdAt || Date.now()
-                });
-            });
-
+            const tx = db.transaction(['lorenet_records', 'ous', 'media'], 'readwrite');
+            await deleteByIndexInTx(tx.objectStore('lorenet_records'), 'ouId', ouId);
+            (records || []).forEach((r) => tx.objectStore('lorenet_records').put(Object.assign({}, r, { ouId })));
+            if (ouRec && meta !== undefined) { ouRec.lorenetMeta = meta; ouRec.updatedAt = Date.now(); tx.objectStore('ous').put(ouRec); }
+            (mediaItems || []).forEach((m) => tx.objectStore('media').put({ id: m.id, blob: m.blob, name: m.name || '', mimeType: m.mimeType || m.blob.type || 'application/octet-stream', size: m.blob.size || 0, createdAt: m.createdAt || Date.now() }));
             await txDone(tx);
         },
 
-        // --- Storage Quota & Persistence ---
         async getStorageStatus() {
             let usage = null, quota = null, persisted = null;
             try {
-                if (navigator.storage && navigator.storage.estimate) {
-                    const est = await navigator.storage.estimate();
-                    usage = est.usage ?? null;
-                    quota = est.quota ?? null;
-                }
-                if (navigator.storage && navigator.storage.persisted) {
-                    persisted = await navigator.storage.persisted();
-                }
+                if (navigator.storage?.estimate) { const est = await navigator.storage.estimate(); usage = est.usage ?? null; quota = est.quota ?? null; }
+                if (navigator.storage?.persisted) persisted = await navigator.storage.persisted();
             } catch (_) {}
             return { usage, quota, persisted };
         },
         async requestPersistence() {
-            try {
-                if (navigator.storage && navigator.storage.persist) {
-                    return await navigator.storage.persist();
-                }
-            } catch (_) {}
+            try { if (navigator.storage?.persist) return await navigator.storage.persist(); } catch (_) {}
             return false;
         }
     };

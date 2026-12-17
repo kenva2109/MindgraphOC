@@ -1,30 +1,13 @@
-/* =========================================================
-   modules-stub.js - Khu vực chờ mở rộng cho Mindflow & Lorenet
-   ========================================================= */
+/* modules-stub.js - Chuyên mục Lorenet (tách dữ liệu theo OU) */
 (function (global) {
-    const MindflowModule = {
-        async onEnter() {
-            const [items, tags] = await Promise.all([
-                MindGraphDB.getAllMindflowItems(),
-                MindGraphDB.getAllMindflowTags()
-            ]);
-            const pill = document.getElementById('mindflow-stats-pill');
-            if (pill) {
-                pill.innerText = `Dữ liệu hiện lưu: ${items.length} nội dung · ${tags.length} tag`;
-            }
-        }
-    };
-
-    const LorenetModule = {
-        async onEnter() {
-            const records = await MindGraphDB.getAllLorenetRecords();
+    global.LorenetModule = {
+        async onEnter(ouId) {
+            const ou = global.getCurrentOU();
+            const badge = document.getElementById('lorenet-ou-badge');
+            if (badge && ou) badge.innerText = ou.name;
+            const records = await MindGraphDB.getLorenetRecordsByOU(ouId);
             const pill = document.getElementById('lorenet-stats-pill');
-            if (pill) {
-                pill.innerText = `Dữ liệu hiện lưu: ${records.length} bản ghi`;
-            }
+            if (pill) pill.innerText = `OU "${ou?.name || ''}" đang lưu: ${records.length} bản ghi Lorenet`;
         }
     };
-
-    global.MindflowModule = MindflowModule;
-    global.LorenetModule = LorenetModule;
 })(window);

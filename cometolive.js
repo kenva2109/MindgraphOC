@@ -1,0 +1,344 @@
+/* cometolive.js - Chuyên mục "Come to live" + Rich Image Inspector & Cropper */
+(function (global) {
+    let activeOuId = null, ctlFolders = [], ctlDocs = [], activeFolderId = null, activeDocId = null;
+    let isDirty = false, saveTimer = null, savedRange = null;
+
+    let selectedImgEl = null, selectedImgCallback = null;
+    let rCropImg = new Image(), rCropScale = 1, rCropX = 0, rCropY = 0, rCropDragging = false, rCropStartX = 0, rCropStartY = 0, rCropW = 640, rCropH = 420;
+
+    function attachImageSelection(editorEl, onModified) {
+        if (!editorEl || editorEl.dataset.imgToolsAttached) return;
+        editorEl.dataset.imgToolsAttached = '1';
+        editorEl.addEventListener('click', (e) => {
+            if (e.target && e.target.tagName === 'IMG') selectRichImage(e.target, onModified);
+            else deselectRichImage();
+        });
+    }
+
+    function selectRichImage(imgEl, onModified) {
+        deselectRichImage();
+        selectedImgEl = imgEl; selectedImgCallback = onModified;
+        imgEl.classList.add('rich-img-selected');
+        const bar = document.getElementById('rich-img-toolbar');
+        const clamped = Math.max(15, Math.min(100, parseInt((imgEl.style.width || '').replace('%', ''), 10) || 80));
+        document.getElementById('rit-width-slider').value = clamped;
+        document.getElementById('rit-width-val').innerText = clamped + '%';
+        bar.style.display = 'flex';
+    }
+
+    function deselectRichImage() {
+        if (selectedImgEl) selectedImgEl.classList.remove('rich-img-selected');
+        selectedImgEl = null; selectedImgCallback = null;
+        const bar = document.getElementById('rich-img-toolbar');
+        if (bar) bar.style.display = 'none';
+    }
+
+    function setSelectedImgWidth(pct) {
+        if (!selectedImgEl) return;
+        const clamped = Math.max(15, Math.min(100, parseInt(pct, 10) || 80));
+        selectedImgEl.style.width = clamped + '%'; selectedImgEl.style.height = 'auto';
+        document.getElementById('rit-width-slider').value = clamped;
+        document.getElementById('rit-width-val').innerText = clamped + '%';
+        if (selectedImgCallback) selectedImgCallback();
+    }
+
+    function setSelectedImgAlign(align) {
+        if (!selectedImgEl) return;
+        selectedImgEl.style.display = 'block';
+        selectedImgEl.style.marginLeft = align === 'left' ? '0' : 'auto';
+        selectedImgEl.style.marginRight = align === 'right' ? '0' : 'auto';
+        if (selectedImgCallback) selectedImgCallback();
+    }
+
+    function deleteSelectedImg() {
+        if (!selectedImgEl) return;
+        const cb = selectedImgCallback; selectedImgEl.remove(); deselectRichImage();
+        if (cb) cb();
+    }
+
+    function updateRichCropAspect(ratioStr) {
+        if (ratioStr === '1:1') { rCropW = 520; rCropH = 520; }
+        else if (ratioStr === '16:9') { rCropW = 720; rCropH = 405; }
+        else if (ratioStr === '4:3') { rCropW = 640; rCropH = 480; }
+        else if (ratioStr === '3:4') { rCropW = 450; rCropH = 600; }
+        else {
+            const natW = rCropImg.naturalWidth || 640, natH = rCropImg.naturalHeight || 420;
+            const s = Math.min(720 / natW, 500 / natH, 1);
+            rCropW = Math.max(240, Math.round(natW * s)); rCropH = Math.max(180, Math.round(natH * s));
+        }
+        const canvas = document.getElementById('rich-crop-canvas');
+        canvas.width = rCropW; canvas.height = rCropH;
+        rCropScale = Math.max(rCropW / (rCropImg.naturalWidth || 1), rCropH / (rCropImg.naturalHeight || 1));
+        rCropX = (rCropW - rCropImg.naturalWidth * rCropScale) / 2;
+        rCropY = (rCropH - rCropImg.naturalHeight * rCropScale) / 2;
+        const z = document.getElementById('rich-crop-zoom');
+        z.min = rCropScale * 0.4; z.max = rCropScale * 3.5; z.step = rCropScale / 60; z.value = rCropScale;
+        drawRichCrop();
+    }
+
+    function drawRichCrop() {
+        const canvas = document.getElementById('rich-crop-canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, rCropW, rCropH);
+        ctx.drawImage(rCropImg, rCropX, rCropY, rCropImg.naturalWidth * rCropScale, rCropImg.naturalHeight * rCropScale);
+    }
+
+    function openRichImageCropper() {
+        if (!selectedImgEl) return;
+        const src = selectedImgEl.getAttribute('src'); if (!src) return;
+        rCropImg = new Image();
+        rCropImg.onload = () => {
+            document.getElementById('rich-crop-ratio').value = 'free';
+            updateRichCropAspect('free');
+            document.getElementById('rich-crop-modal').style.display = 'flex';
+        };
+        rCropImg.src = src;
+    }
+
+    function closeRichImageCropper() { document.getElementById('rich-crop-modal').style.display = 'none'; }
+
+    async function applyRichImageCrop() {
+        if (!selectedImgEl) return;
+        try {
+            const blob = await global.canvasToBlob(document.getElementById('rich-crop-canvas'), 0.88, true);
+            const mediaId = await MindGraphDB.putMedia(blob);
+            const blobUrl = URL.createObjectURL(blob);
+            mediaUrlCache.set(mediaId, blobUrl);
+            selectedImgEl.setAttribute('src', blobUrl); selectedImgEl.setAttribute('data-media-id', mediaId);
+            document.getElementById('rich-crop-modal').style.display = 'none';
+            if (selectedImgCallback) selectedImgCallback();
+            global.showToast('Đã cắt ảnh & lưu vào IndexedDB!');
+        } catch (err) { global.openModalAlert('Lỗi cắt ảnh: ' + err.message); }
+    }
+
+    function initRichCropperEvents() {
+        const canvas = document.getElementById('rich-crop-canvas');
+        if (!canvas || canvas.dataset.bound) return;
+        canvas.dataset.bound = '1'; canvas.style.touchAction = 'none';
+        canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); canvas.setPointerCapture?.(e.pointerId); rCropDragging = true; rCropStartX = e.clientX - rCropX; rCropStartY = e.clientY - rCropY; });
+        canvas.addEventListener('pointermove', (e) => { if (!rCropDragging) return; rCropX = e.clientX - rCropStartX; rCropY = e.clientY - rCropStartY; drawRichCrop(); });
+        const stop = () => { rCropDragging = false; };
+        canvas.addEventListener('pointerup', stop); canvas.addEventListener('pointercancel', stop);
+        document.getElementById('rich-crop-zoom').addEventListener('input', (e) => {
+            const prev = rCropScale; rCropScale = parseFloat(e.target.value);
+            rCropX -= (rCropImg.naturalWidth * rCropScale - rCropImg.naturalWidth * prev) / 2;
+            rCropY -= (rCropImg.naturalHeight * rCropScale - rCropImg.naturalHeight * prev) / 2;
+            drawRichCrop();
+        });
+    }
+
+    function setSaveBadge(dirty) {
+        isDirty = dirty;
+        const badge = document.getElementById('ctl-save-badge');
+        if (!badge) return;
+        badge.className = 'save-badge ' + (dirty ? 'dirty' : 'saved');
+        badge.innerText = dirty ? '● Chưa lưu' : '✓ Đã lưu';
+    }
+
+    function updateWordCount() {
+        const el = document.getElementById('ctl-editor'), counter = document.getElementById('ctl-word-count');
+        if (!el || !counter) return;
+        const text = (el.innerText || '').trim();
+        counter.innerText = `${text ? text.split(/\s+/).length : 0} từ · ${text.length} ký tự`;
+    }
+
+    function scheduleAutoSave() {
+        if (!activeDocId) return;
+        setSaveBadge(true); updateWordCount();
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => saveCurrentDoc(true), 700);
+    }
+
+    async function flushSave() { if (activeDocId && isDirty) await saveCurrentDoc(true); }
+
+    async function onEnter(ouId) {
+        initRichCropperEvents();
+        await flushSave(); deselectRichImage();
+        activeOuId = ouId; activeDocId = null;
+        const ou = global.getCurrentOU();
+        const badge = document.getElementById('ctl-ou-badge'); if (badge && ou) badge.innerText = ou.name;
+
+        ctlFolders = await MindGraphDB.getCtlFoldersByOU(ouId);
+        ctlDocs = await MindGraphDB.getCtlDocsByOU(ouId);
+        if (ctlFolders.length === 0) {
+            const now = Date.now();
+            const defFolder = { id: 'ctlf_' + now, ouId, name: 'Bản thảo chính', order: 0, createdAt: now, updatedAt: now };
+            await MindGraphDB.putCtlFolder(defFolder); ctlFolders.push(defFolder);
+        }
+        activeFolderId = ctlFolders[0]?.id || null;
+        renderFolderList(); renderDocList(); showEmptyEditor();
+        if (window.innerWidth <= 860) toggleSidebar(true);
+
+        const editorEl = document.getElementById('ctl-editor');
+        attachImageSelection(editorEl, () => scheduleAutoSave());
+        if (!editorEl.dataset.pasteBound) {
+            editorEl.dataset.pasteBound = '1';
+            editorEl.addEventListener('paste', async (e) => {
+                const items = e.clipboardData?.items; if (!items) return;
+                for (const item of items) {
+                    if (item.type && item.type.startsWith('image/')) {
+                        e.preventDefault(); saveSelection();
+                        const file = item.getAsFile(); if (!file) return;
+                        try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true); insertImgHtml(mediaId, blobUrl); global.showToast('Đã dán ảnh!'); }
+                        catch (err) { global.openModalAlert('Lỗi dán ảnh: ' + err.message); }
+                        return;
+                    }
+                }
+            });
+        }
+    }
+
+    function showEmptyEditor() {
+        activeDocId = null;
+        document.getElementById('ctl-editor-empty').style.display = 'flex';
+        document.getElementById('ctl-editor-active').style.display = 'none';
+        setSaveBadge(false);
+    }
+
+    function renderFolderList() {
+        const el = document.getElementById('ctl-folder-list'); if (!el) return;
+        el.innerHTML = ctlFolders.map((f) => `
+            <div class="ctl-list-item ${f.id === activeFolderId ? 'active' : ''}" onclick="ComeToLive.selectFolder('${f.id}')">
+                <span class="ctl-item-name">📁 ${global.escapeHtml(f.name)} <small style="opacity:0.65;">(${ctlDocs.filter((d) => d.folderId === f.id).length})</small></span>
+                <div class="ctl-item-actions" onclick="event.stopPropagation()">
+                    <button onclick="ComeToLive.renameFolder('${f.id}')">✏️</button>
+                    <button onclick="ComeToLive.deleteFolder('${f.id}')">🗑</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function renderDocList() {
+        const el = document.getElementById('ctl-doc-list'); if (!el) return;
+        const docs = ctlDocs.filter((d) => d.folderId === activeFolderId);
+        if (docs.length === 0) { el.innerHTML = `<div style="padding:14px; text-align:center; font-size:12px; opacity:0.65;">Chưa có tài liệu nào.</div>`; return; }
+        el.innerHTML = docs.map((d) => `
+            <div class="ctl-list-item ${d.id === activeDocId ? 'active' : ''}" onclick="ComeToLive.openDoc('${d.id}')">
+                <div style="min-width:0; flex:1;">
+                    <div class="ctl-item-name">📄 ${global.escapeHtml(d.title || 'Chưa đặt tên')}</div>
+                    <small style="opacity:0.65; font-size:11px;">Sửa: ${new Date(d.updatedAt || d.createdAt || Date.now()).toLocaleDateString('vi-VN')}</small>
+                </div>
+                <div class="ctl-item-actions" onclick="event.stopPropagation()">
+                    <button onclick="ComeToLive.deleteDoc('${d.id}')">🗑</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    async function selectFolder(id) { await flushSave(); activeFolderId = id; renderFolderList(); renderDocList(); }
+    function createFolder() {
+        global.openModalPrompt('Tên thư mục mới (Come to live):', '', async (name) => {
+            if (!name || !name.trim()) return;
+            const now = Date.now(), f = { id: 'ctlf_' + now, ouId: activeOuId, name: name.trim(), order: ctlFolders.length, createdAt: now, updatedAt: now };
+            await MindGraphDB.putCtlFolder(f); ctlFolders.push(f); activeFolderId = f.id; renderFolderList(); renderDocList();
+        });
+    }
+    function renameFolder(id) {
+        const f = ctlFolders.find((x) => x.id === id); if (!f) return;
+        global.openModalPrompt('Đổi tên thư mục:', f.name, async (name) => { if (!name || !name.trim()) return; f.name = name.trim(); f.updatedAt = Date.now(); await MindGraphDB.putCtlFolder(f); renderFolderList(); });
+    }
+    function deleteFolder(id) {
+        const f = ctlFolders.find((x) => x.id === id); if (!f) return;
+        global.openModalConfirm(`Xóa thư mục "${f.name}" và toàn bộ tài liệu bên trong?`, async (ok) => {
+            if (!ok) return;
+            await MindGraphDB.deleteCtlFolder(id); await MindGraphDB.deleteCtlDocsByFolder(id);
+            ctlFolders = ctlFolders.filter((x) => x.id !== id); ctlDocs = ctlDocs.filter((x) => x.folderId !== id);
+            if (activeFolderId === id) { activeFolderId = ctlFolders[0]?.id || null; showEmptyEditor(); }
+            renderFolderList(); renderDocList();
+        });
+    }
+    function createDoc() {
+        if (!activeFolderId) { global.openModalAlert('Hãy tạo hoặc chọn thư mục trước.'); return; }
+        global.openModalPrompt('Tên tài liệu mới:', '', async (title) => {
+            if (!title || !title.trim()) return;
+            await flushSave();
+            const now = Date.now();
+            const doc = { id: 'ctld_' + now, ouId: activeOuId, folderId: activeFolderId, title: title.trim(), content: '<p><br></p>', order: ctlDocs.filter((d) => d.folderId === activeFolderId).length, createdAt: now, updatedAt: now };
+            await MindGraphDB.putCtlDoc(doc); ctlDocs.push(doc); renderFolderList(); renderDocList(); await openDoc(doc.id);
+        });
+    }
+    async function openDoc(docId) {
+        await flushSave(); deselectRichImage();
+        const doc = await MindGraphDB.getCtlDoc(docId); if (!doc) return;
+        activeDocId = doc.id;
+        document.getElementById('ctl-editor-empty').style.display = 'none';
+        document.getElementById('ctl-editor-active').style.display = 'flex';
+        document.getElementById('ctl-doc-title').value = doc.title || '';
+        document.getElementById('ctl-editor').innerHTML = await global.hydrateEditorHTML(doc.content || '');
+        setSaveBadge(false); updateWordCount(); renderDocList();
+        if (window.innerWidth <= 860) toggleSidebar(false);
+    }
+    async function saveCurrentDoc(silent = false) {
+        if (!activeDocId) return;
+        if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+        const doc = ctlDocs.find((x) => x.id === activeDocId); if (!doc) return;
+        doc.title = document.getElementById('ctl-doc-title').value.trim() || 'Chưa đặt tên';
+        doc.content = global.serializeEditorHTML(document.getElementById('ctl-editor').innerHTML);
+        doc.updatedAt = Date.now();
+        await MindGraphDB.putCtlDoc(doc); setSaveBadge(false); renderDocList();
+        if (!silent) global.showToast('Đã lưu tài liệu!');
+    }
+    function deleteDoc(docId) {
+        const d = ctlDocs.find((x) => x.id === docId); if (!d) return;
+        global.openModalConfirm(`Xóa tài liệu "${d.title}"?`, async (ok) => {
+            if (!ok) return;
+            await MindGraphDB.deleteCtlDoc(docId); ctlDocs = ctlDocs.filter((x) => x.id !== docId);
+            if (activeDocId === docId) showEmptyEditor();
+            renderFolderList(); renderDocList();
+        });
+    }
+
+    function saveSelection() { const sel = window.getSelection(); if (sel.rangeCount > 0) savedRange = sel.getRangeAt(0); }
+    function restoreSelection() { document.getElementById('ctl-editor').focus(); if (savedRange) { const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(savedRange); } }
+    function execCmd(cmd, val = null) { document.getElementById('ctl-editor').focus(); document.execCommand(cmd, false, val); scheduleAutoSave(); }
+    function insertLink() { saveSelection(); global.openModalPrompt('Nhập đường dẫn (URL):', 'https://', (url) => { if (url && url.trim()) { restoreSelection(); document.execCommand('createLink', false, url.trim()); scheduleAutoSave(); } }); }
+    function insertImgHtml(mediaId, blobUrl) { restoreSelection(); document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:75%; max-width:100%; display:block; margin:10px auto;" alt="image">`); scheduleAutoSave(); }
+    function insertImage() {
+        saveSelection();
+        const picker = document.getElementById('imagePicker');
+        picker.onchange = async (e) => {
+            const file = e.target.files[0]; picker.value = ''; if (!file) return;
+            try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true); insertImgHtml(mediaId, blobUrl); global.showToast('Đã chèn ảnh! Chạm vào ảnh để thu phóng/cắt.'); }
+            catch (err) { global.openModalAlert('Lỗi chèn ảnh: ' + err.message); }
+        };
+        picker.click();
+    }
+
+    async function exportCurrent(format) {
+        if (!activeDocId) { global.openModalAlert('Hãy mở một tài liệu trước khi xuất file.'); return; }
+        await saveCurrentDoc(true);
+        const title = document.getElementById('ctl-doc-title').value.trim() || 'Tai_lieu';
+        const html = global.serializeEditorHTML(document.getElementById('ctl-editor').innerHTML);
+        try {
+            if (format === 'docx') { global.showToast('Đang xuất .docx...'); await DocxUtils.exportDocx(title, html); global.showToast('Đã xuất .docx!'); }
+            else if (format === 'txt') { DocxUtils.exportTxt(title, html); global.showToast('Đã xuất .txt!'); }
+            else if (format === 'pdf') await DocxUtils.exportPdfPrint(title, html);
+        } catch (err) { global.openModalAlert('Lỗi xuất file: ' + err.message); }
+    }
+
+    function triggerImportFile() {
+        if (!activeFolderId) { global.openModalAlert('Hãy chọn hoặc tạo thư mục trước.'); return; }
+        const input = document.getElementById('ctlImportInput'); input.value = ''; input.click();
+    }
+    async function handleImportFile(e) {
+        const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+        try {
+            global.showToast(`Đang nhập "${file.name}"...`);
+            const { title, html } = await DocxUtils.importDocumentFile(file);
+            const now = Date.now();
+            const doc = { id: 'ctld_' + now, ouId: activeOuId, folderId: activeFolderId, title: title || 'Tài liệu đã nhập', content: html || '<p><br></p>', order: ctlDocs.filter((d) => d.folderId === activeFolderId).length, createdAt: now, updatedAt: now };
+            await MindGraphDB.putCtlDoc(doc); ctlDocs.push(doc); renderFolderList(); renderDocList(); await openDoc(doc.id);
+            global.showToast(`Đã nhập "${doc.title}"!`);
+        } catch (err) { global.openModalAlert('Không thể nhập file:\n' + err.message); }
+    }
+
+    function toggleSidebar(show) {
+        const sb = document.getElementById('ctl-sidebar'), btn = document.getElementById('ctl-restore-sidebar-btn');
+        const wantShow = (show !== undefined) ? show : (sb.style.display === 'none');
+        sb.style.display = wantShow ? 'flex' : 'none';
+        if (btn) btn.style.display = wantShow ? 'none' : 'inline-block';
+    }
+
+    global.RichImageTools = { attachImageSelection, deselectRichImage, setSelectedImgWidth, setSelectedImgAlign, deleteSelectedImg, openRichImageCropper, closeRichImageCropper, updateRichCropAspect, applyRichImageCrop };
+    global.ComeToLive = { onEnter, flushSave, selectFolder, createFolder, renameFolder, deleteFolder, createDoc, openDoc, saveCurrentDoc, deleteDoc, scheduleAutoSave, execCmd, insertLink, insertImage, exportCurrent, triggerImportFile, handleImportFile, toggleSidebar };
+})(window);

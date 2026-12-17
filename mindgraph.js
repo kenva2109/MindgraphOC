@@ -3,6 +3,7 @@
    ========================================================= */
 
 const LEGACY_STORAGE_KEY = 'MIND_GRAPH_WORKSPACE_V1';
+let activeMgOuId = null;
 
 let appSettings = {};
 let appGlossary = { abbr: [], kw: [] };
@@ -60,10 +61,10 @@ function setSaveStatus(dirty) {
     const badge = document.getElementById('save-status-badge');
     if (!badge) return;
     if (dirty) {
-        badge.className = 'dirty';
+        badge.className = 'save-badge dirty';
         badge.innerText = '● Chưa lưu';
     } else {
-        badge.className = 'saved';
+        badge.className = 'save-badge saved';
         badge.innerText = '✓ Đã lưu';
     }
 }
@@ -78,11 +79,23 @@ function scheduleGraphAutoSave() {
 }
 
 async function saveAppSettings() {
-    await MindGraphDB.setSetting('appSettings', appSettings);
+    if (!activeMgOuId) return;
+    const ou = await MindGraphDB.getOU(activeMgOuId);
+    if (ou) {
+        ou.mindgraphSettings = appSettings; ou.updatedAt = Date.now();
+        await MindGraphDB.putOU(ou);
+        if (typeof window.syncCurrentOURecord === 'function') window.syncCurrentOURecord(ou);
+    }
 }
 
 async function saveAppGlossary() {
-    await MindGraphDB.setSetting('glossary', appGlossary);
+    if (!activeMgOuId) return;
+    const ou = await MindGraphDB.getOU(activeMgOuId);
+    if (ou) {
+        ou.glossary = appGlossary; ou.updatedAt = Date.now();
+        await MindGraphDB.putOU(ou);
+        if (typeof window.syncCurrentOURecord === 'function') window.syncCurrentOURecord(ou);
+    }
 }
 
 window.flushMindgraphPendingSave = async function () {
@@ -358,20 +371,17 @@ function drawCrop() {
     cropCtx.drawImage(cropImg, cX, cY, cropImg.width * cScale, cropImg.height * cScale);
 }
 
-cropCanvas.onmousedown = (e) => {
-    e.preventDefault();
-    isDraggingCrop = true;
-    dragStartX = e.clientX - cX;
-    dragStartY = e.clientY - cY;
-};
-window.addEventListener('mousemove', (e) => {
-    if (isDraggingCrop) {
-        cX = e.clientX - dragStartX;
-        cY = e.clientY - dragStartY;
-        drawCrop();
-    }
+cropCanvas.style.touchAction = 'none';
+cropCanvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); cropCanvas.setPointerCapture?.(e.pointerId);
+    isDraggingCrop = true; dragStartX = e.clientX - cX; dragStartY = e.clientY - cY;
 });
-window.addEventListener('mouseup', () => { isDraggingCrop = false; });
+cropCanvas.addEventListener('pointermove', (e) => {
+    if (isDraggingCrop) { cX = e.clientX - dragStartX; cY = e.clientY - dragStartY; drawCrop(); }
+});
+const stopCropDrag = () => { isDraggingCrop = false; };
+cropCanvas.addEventListener('pointerup', stopCropDrag);
+cropCanvas.addEventListener('pointercancel', stopCropDrag);
 document.getElementById('crop-zoom').oninput = (e) => {
     const oS = cScale;
     cScale = parseFloat(e.target.value);
@@ -812,6 +822,7 @@ function createFolder() {
             const newId = 'folder_' + Date.now();
             const newFolder = {
                 id: newId,
+                ouId: activeMgOuId,
                 name: name.trim(),
                 icon: '',
                 fileBg: '',
@@ -896,6 +907,7 @@ function createGraphFile() {
             const folderCount = filesList.filter((x) => x.folderId === currentFolderId).length;
             const newGraph = {
                 id: 'file_' + now,
+                ouId: activeMgOuId,
                 folderId: currentFolderId,
                 name: name.trim(),
                 thumb: '',
@@ -951,139 +963,102 @@ function deleteFile(id) {
     });
 }
 
+function isCompactViewport() { return window.innerWidth <= 860; }
+
 function toggleFolderPanel(show) {
-    const panel = document.getElementById('panel-folders');
-    const resizer = document.getElementById('dashboard-resizer');
-    const btn = document.getElementById('restore-folder-btn');
+    const panel = document.getElementById('panel-folders'), resizer = document.getElementById('dashboard-resizer'), btn = document.getElementById('restore-folder-btn');
     if (!show) {
-        panel.dataset.oldWidth = panel.offsetWidth;
-        panel.style.display = 'none';
-        resizer.style.display = 'none';
-        btn.style.display = 'block';
+        if (!isCompactViewport() && panel.offsetWidth > 0) panel.dataset.oldWidth = panel.offsetWidth;
+        panel.style.display = 'none'; resizer.style.display = 'none'; btn.style.display = 'block';
     } else {
         panel.style.display = 'flex';
-        resizer.style.display = 'flex';
-        panel.style.width = (panel.dataset.oldWidth || 320) + 'px';
+        if (isCompactViewport()) { resizer.style.display = 'none'; panel.style.width = ''; }
+        else { resizer.style.display = 'flex'; panel.style.width = (panel.dataset.oldWidth || 310) + 'px'; }
         btn.style.display = 'none';
     }
 }
 
 function toggleEditorPanel(show) {
-    const graph = document.getElementById('graph-wrapper');
-    const editor = document.getElementById('editor-panel');
-    const resizer = document.getElementById('workspace-resizer');
-    const btn = document.getElementById('restore-editor-btn');
+    const graph = document.getElementById('graph-wrapper'), editor = document.getElementById('editor-panel'), resizer = document.getElementById('workspace-resizer'), btn = document.getElementById('restore-editor-btn');
     if (!show) {
-        editor.dataset.oldWidth = editor.style.width || '45%';
-        editor.style.display = 'none';
-        resizer.style.display = 'none';
-        graph.style.width = '100%';
-        btn.style.display = 'block';
+        if (!isCompactViewport()) editor.dataset.oldWidth = editor.style.width || '45%';
+        editor.style.display = 'none'; editor.classList.remove('mobile-editor-open');
+        resizer.style.display = 'none'; graph.style.width = '100%'; btn.style.display = 'block';
     } else {
         editor.style.display = 'flex';
-        resizer.style.display = 'flex';
-        editor.style.width = editor.dataset.oldWidth || '45%';
-        graph.style.width = (100 - parseFloat(editor.style.width)) + '%';
+        if (isCompactViewport()) { editor.classList.add('mobile-editor-open'); editor.style.width = '100%'; resizer.style.display = 'none'; graph.style.width = '100%'; }
+        else { editor.classList.remove('mobile-editor-open'); resizer.style.display = 'flex'; const w = editor.dataset.oldWidth || '45%'; editor.style.width = w; graph.style.width = (100 - parseFloat(w)) + '%'; }
         btn.style.display = 'none';
     }
 }
 
+const dashResizer = document.getElementById('dashboard-resizer');
 let isResizingDash = false;
-document.getElementById('dashboard-resizer').addEventListener('mousedown', (e) => {
-    isResizingDash = true;
-    document.body.style.cursor = 'col-resize';
-    document.getElementById('dashboard-resizer').classList.add('active');
-    e.preventDefault();
-});
-document.addEventListener('mousemove', (e) => {
-    if (!isResizingDash) return;
-    let newWidth = e.clientX - document.getElementById('dashboard-view').getBoundingClientRect().left;
-    newWidth = Math.max(200, Math.min(600, newWidth));
-    document.getElementById('panel-folders').style.width = newWidth + 'px';
-});
-document.addEventListener('mouseup', () => {
-    if (isResizingDash) {
-        isResizingDash = false;
-        document.body.style.cursor = 'default';
-        document.getElementById('dashboard-resizer').classList.remove('active');
-    }
-});
+dashResizer.style.touchAction = 'none';
+dashResizer.addEventListener('pointerdown', (e) => { if (isCompactViewport()) return; isResizingDash = true; dashResizer.setPointerCapture?.(e.pointerId); document.body.style.cursor = 'col-resize'; dashResizer.classList.add('active'); e.preventDefault(); });
+dashResizer.addEventListener('pointermove', (e) => { if (!isResizingDash) return; let w = e.clientX - document.getElementById('dashboard-view').getBoundingClientRect().left; document.getElementById('panel-folders').style.width = Math.max(200, Math.min(600, w)) + 'px'; });
+const stopDashResize = () => { if (!isResizingDash) return; isResizingDash = false; document.body.style.cursor = 'default'; dashResizer.classList.remove('active'); };
+dashResizer.addEventListener('pointerup', stopDashResize); dashResizer.addEventListener('pointercancel', stopDashResize);
 
+const workResizer = document.getElementById('workspace-resizer');
 let isResizingWork = false;
-document.getElementById('workspace-resizer').addEventListener('mousedown', (e) => {
-    isResizingWork = true;
-    document.body.style.cursor = 'col-resize';
-    document.getElementById('workspace-resizer').classList.add('active');
-    e.preventDefault();
-});
-document.addEventListener('mousemove', (e) => {
-    if (!isResizingWork) return;
-    let newPct = (e.clientX / document.getElementById('workspace-view').offsetWidth) * 100;
-    newPct = Math.max(20, Math.min(80, newPct));
-    document.getElementById('graph-wrapper').style.width = newPct + '%';
-    document.getElementById('editor-panel').style.width = (100 - newPct) + '%';
-});
-document.addEventListener('mouseup', () => {
-    if (isResizingWork) {
-        isResizingWork = false;
-        document.body.style.cursor = 'default';
-        document.getElementById('workspace-resizer').classList.remove('active');
-    }
-});
+workResizer.style.touchAction = 'none';
+workResizer.addEventListener('pointerdown', (e) => { if (isCompactViewport()) return; isResizingWork = true; workResizer.setPointerCapture?.(e.pointerId); document.body.style.cursor = 'col-resize'; workResizer.classList.add('active'); e.preventDefault(); });
+workResizer.addEventListener('pointermove', (e) => { if (!isResizingWork) return; const r = document.getElementById('workspace-view').getBoundingClientRect(); const p = Math.max(20, Math.min(80, ((e.clientX - r.left) / r.width) * 100)); document.getElementById('graph-wrapper').style.width = p + '%'; document.getElementById('editor-panel').style.width = (100 - p) + '%'; });
+const stopWorkResize = () => { if (!isResizingWork) return; isResizingWork = false; document.body.style.cursor = 'default'; workResizer.classList.remove('active'); };
+workResizer.addEventListener('pointerup', stopWorkResize); workResizer.addEventListener('pointercancel', stopWorkResize);
 
-/* ==============================================
-   7. ZOOM, PANNING, MODES & CLIPBOARD
-   ============================================== */
 let currentZoom = 1;
-function changeZoom(delta) {
-    currentZoom = Math.max(0.2, Math.min(3, currentZoom + delta));
-    applyZoom();
-}
-function resetZoom() {
-    currentZoom = 1;
-    applyZoom();
-}
+function changeZoom(delta) { currentZoom = Math.max(0.2, Math.min(3, Math.round((currentZoom + delta) * 100) / 100)); applyZoom(); }
+function resetZoom() { currentZoom = 1; applyZoom(); }
 function applyZoom() {
     const canvas = document.getElementById('graph-canvas');
     canvas.style.transform = `scale(${currentZoom})`;
     document.getElementById('zoom-display').innerText = Math.round(currentZoom * 100) + '%';
-    const w = parseFloat(canvas.style.width || 2400);
-    const h = parseFloat(canvas.style.height || 1800);
+    const w = parseFloat(canvas.style.width || 2400), h = parseFloat(canvas.style.height || 1800);
     const wrapper = document.getElementById('graph-canvas-wrapper');
-    wrapper.style.minWidth = (w * currentZoom) + 'px';
-    wrapper.style.minHeight = (h * currentZoom) + 'px';
+    wrapper.style.minWidth = (w * currentZoom) + 'px'; wrapper.style.minHeight = (h * currentZoom) + 'px';
 }
 
-let isPanning = false, startPanX = 0, startPanY = 0, startScrollLeft = 0, startScrollTop = 0;
+let isPanning = false, startPanX = 0, startPanY = 0, startScrollLeft = 0, startScrollTop = 0, activePanPointerId = null;
+let pinchActive = false, pinchStartDist = 0, pinchStartZoom = 1;
 const graphPanel = document.getElementById('graph-panel');
-graphPanel.addEventListener('mousedown', (e) => {
-    if (e.target.id === 'graph-canvas' || e.target.id === 'edges-svg' || e.target.id === 'graph-canvas-wrapper' || e.target.id === 'graph-panel') {
-        isPanning = true;
-        startPanX = e.clientX;
-        startPanY = e.clientY;
-        startScrollLeft = graphPanel.scrollLeft;
-        startScrollTop = graphPanel.scrollTop;
+graphPanel.style.touchAction = 'none';
+
+graphPanel.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && pinchActive) return;
+    if (['graph-canvas', 'edges-svg', 'graph-canvas-wrapper', 'graph-panel'].includes(e.target.id)) {
+        isPanning = true; activePanPointerId = e.pointerId;
+        startPanX = e.clientX; startPanY = e.clientY;
+        startScrollLeft = graphPanel.scrollLeft; startScrollTop = graphPanel.scrollTop;
         graphPanel.style.cursor = 'grabbing';
     }
 });
-window.addEventListener('mousemove', (e) => {
-    if (isPanning) {
+window.addEventListener('pointermove', (e) => {
+    if (isPanning && !pinchActive && e.pointerId === activePanPointerId) {
         graphPanel.scrollLeft = startScrollLeft - (e.clientX - startPanX);
         graphPanel.scrollTop = startScrollTop - (e.clientY - startPanY);
     }
 });
-window.addEventListener('mouseup', () => {
-    if (isPanning) {
-        isPanning = false;
-        graphPanel.style.cursor = 'grab';
-    }
-});
-graphPanel.addEventListener('wheel', (e) => {
-    if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        changeZoom(e.deltaY > 0 ? -0.1 : 0.1);
+const stopPan = (e) => { if (isPanning && (!e || e.pointerId === activePanPointerId)) { isPanning = false; activePanPointerId = null; graphPanel.style.cursor = 'grab'; } };
+window.addEventListener('pointerup', stopPan); window.addEventListener('pointercancel', stopPan);
+
+graphPanel.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+        e.preventDefault(); pinchActive = true; isPanning = false;
+        pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        pinchStartZoom = currentZoom;
     }
 }, { passive: false });
+graphPanel.addEventListener('touchmove', (e) => {
+    if (pinchActive && e.touches.length === 2) {
+        e.preventDefault();
+        const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        if (pinchStartDist > 0) { currentZoom = Math.max(0.2, Math.min(3, Math.round((pinchStartZoom * (dist / pinchStartDist)) * 100) / 100)); applyZoom(); }
+    }
+}, { passive: false });
+graphPanel.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinchActive = false; });
+graphPanel.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); changeZoom(e.deltaY > 0 ? -0.1 : 0.1); } }, { passive: false });
 
 let isSelectMode = false, isIncorporateMode = false, isExpelMode = false;
 
@@ -1482,6 +1457,7 @@ async function openGraphFile(fileId) {
     currentFileId = fileId;
     workingGraphMeta = {
         id: full.id,
+        ouId: full.ouId || activeMgOuId,
         folderId: full.folderId,
         name: full.name,
         thumb: full.thumb || '',
@@ -1504,7 +1480,7 @@ async function openGraphFile(fileId) {
     setSaveStatus(false);
     updateUndoRedoBtns();
     resetZoom();
-    toggleEditorPanel(true);
+    toggleEditorPanel(!isCompactViewport());
     await checkClipboard();
 
     document.getElementById('dashboard-view').style.display = 'none';
@@ -1614,7 +1590,8 @@ function renderGraphCanvas() {
         const span = document.createElement('span');
         span.innerText = node.title || '';
         el.appendChild(span);
-        el.onmousedown = (e) => startDragNode(e, node.id);
+        el.style.touchAction = 'none';
+        el.onpointerdown = (e) => startDragNode(e, node.id);
         frag.appendChild(el);
     });
     nodesLayer.appendChild(frag);
@@ -1827,12 +1804,14 @@ function startDragNode(e, nodeId) {
         }
         dragNodeId = null;
         dragStartGraphState = null;
-        document.removeEventListener('mousemove', moveHandler);
-        document.removeEventListener('mouseup', upHandler);
+        document.removeEventListener('pointermove', moveHandler);
+        document.removeEventListener('pointerup', upHandler);
+        document.removeEventListener('pointercancel', upHandler);
     };
 
-    document.addEventListener('mousemove', moveHandler);
-    document.addEventListener('mouseup', upHandler);
+    document.addEventListener('pointermove', moveHandler);
+    document.addEventListener('pointerup', upHandler);
+    document.addEventListener('pointercancel', upHandler);
 }
 
 /* ==============================================
@@ -2069,6 +2048,7 @@ async function saveCurrentGraph(silent = false) {
     const now = Date.now();
     const graphRecord = {
         id: workingGraphMeta.id,
+        ouId: workingGraphMeta.ouId || activeMgOuId,
         folderId: workingGraphMeta.folderId,
         name: workingGraphMeta.name,
         thumb: workingGraphMeta.thumb || '',
@@ -2120,6 +2100,7 @@ function splitSelectedNodes() {
         const folderCount = filesList.filter((x) => x.folderId === currentFolderId).length;
         const newGraph = {
             id: 'file_' + now,
+            ouId: activeMgOuId,
             folderId: currentFolderId,
             name: name.trim(),
             thumb: '',
@@ -2157,86 +2138,24 @@ function splitSelectedNodes() {
     });
 }
 
-/* ==============================================
-   11. KHỞI TẠO CHUYÊN MỤC MINDGRAPH
-   ============================================== */
-async function initMindgraphDummyData() {
-    const now = Date.now();
-    const fId = 'folder_' + now;
-    const fileId = 'file_' + now;
-    const nId = 'n_' + now;
+/* 11. NẠP CHUYÊN MỤC MINDGRAPH THEO OU */
+async function loadMindgraphForOU(ouId) {
+    if (currentFileId && isGraphDirty) await saveCurrentGraph(true);
+    activeMgOuId = ouId; currentFileId = null; workingGraphMeta = null; activeNodeId = null;
+    selectedForSplit.clear(); disableAllModes(); undoStack = []; redoStack = []; setSaveStatus(false);
 
-    await MindGraphDB.setSetting('appSettings', MigrationEngine.deepClone(MigrationEngine.DEFAULT_MG_SETTINGS));
-    await MindGraphDB.setSetting('glossary', {
-        abbr: [{ key: 'ko', val: 'không' }],
-        kw: [{ key: 'IndexedDB', val: 'Cơ sở dữ liệu nhị phân dung lượng lớn chạy offline trong trình duyệt' }]
-    });
-    await MindGraphDB.putFolder({
-        id: fId,
-        name: 'Dự án mẫu',
-        icon: '',
-        fileBg: '',
-        fileOverlayColor: '#ffffff',
-        fileOverlayOpacity: 0.75,
-        order: 0,
-        updatedAt: now
-    });
-    await MindGraphDB.putGraph({
-        id: fileId,
-        folderId: fId,
-        name: 'Đồ thị gốc',
-        thumb: '',
-        order: 0,
-        updatedAt: now,
-        nodes: {
-            [nId]: {
-                id: nId,
-                title: 'Khởi đầu',
-                content: 'Mindgraph nay là một chuyên mục độc lập trong MindHub. Bạn có thể sao lưu riêng cốt lõi Mindgraph (không kèm giao diện) hoặc sao lưu toàn web.',
-                x: 200,
-                y: 180,
-                subgraphIds: []
-            }
-        },
-        edges: [],
-        subgraphs: {}
-    });
-}
+    document.getElementById('workspace-view').style.display = 'none';
+    document.getElementById('dashboard-view').style.display = 'flex';
+    toggleFolderPanel(true);
 
-async function initMindgraphModule() {
-    let savedSettings = await MindGraphDB.getSetting('appSettings', null);
-    if (!savedSettings) {
-        let migrated = false;
-        try {
-            const legacyStr = localStorage.getItem(LEGACY_STORAGE_KEY);
-            if (legacyStr) {
-                const raw = JSON.parse(legacyStr);
-                const parsed = MigrationEngine.convertLegacyV1Json(raw);
-                await BackupManager.applyParsedBackup(parsed, 'any');
-                migrated = true;
-                showToast('Đã tự động chuyển dữ liệu Mindgraph cũ sang IndexedDB!');
-            }
-        } catch (_) {}
-        if (!migrated) {
-            await initMindgraphDummyData();
-        }
-        savedSettings = await MindGraphDB.getSetting('appSettings', {});
-    }
+    const ou = await MindGraphDB.getOU(ouId); if (!ou) return;
+    const badge = document.getElementById('mg-ou-badge'); if (badge) badge.innerText = ou.name;
 
-    appSettings = MigrationEngine.normalizeMindgraphSettings(savedSettings);
-    appGlossary = MigrationEngine.normalizeGlossary(await MindGraphDB.getSetting('glossary', { abbr: [], kw: [] }));
-
-    foldersList = await MindGraphDB.getAllFolders();
-    const allGraphs = await MindGraphDB.getAllGraphs();
-    filesList = allGraphs.map((g) => ({
-        id: g.id,
-        folderId: g.folderId,
-        name: g.name,
-        thumb: g.thumb || '',
-        order: g.order ?? 0,
-        updatedAt: g.updatedAt || 0,
-        nodeCount: Object.keys(g.nodes || {}).length
-    }));
+    appSettings = MigrationEngine.normalizeMindgraphSettings(ou.mindgraphSettings);
+    appGlossary = MigrationEngine.normalizeGlossary(ou.glossary);
+    foldersList = await MindGraphDB.getFoldersByOU(ouId);
+    const allGraphs = await MindGraphDB.getGraphsByOU(ouId);
+    filesList = allGraphs.map((g) => ({ id: g.id, ouId: g.ouId || ouId, folderId: g.folderId, name: g.name, thumb: g.thumb || '', order: g.order ?? 0, updatedAt: g.updatedAt || 0, nodeCount: Object.keys(g.nodes || {}).length }));
 
     await applyThemeSettings();
     document.getElementById('folder-sort').value = appSettings.folderSort;
@@ -2244,16 +2163,8 @@ async function initMindgraphModule() {
     document.getElementById('file-sort').value = appSettings.fileSort;
     document.getElementById('file-size').value = appSettings.fileSize;
 
-    await renderFolders();
-    if (foldersList.length > 0) {
-        await selectFolder(foldersList[0].id);
-    }
-    await checkClipboard();
+    currentFolderId = foldersList.length > 0 ? foldersList[0].id : null;
+    await renderFolders(); await selectFolder(currentFolderId); await checkClipboard();
 }
-
-window.addEventListener('beforeunload', (e) => {
-    if (isGraphDirty) {
-        e.preventDefault();
-        e.returnValue = '';
-    }
-});
+window.loadMindgraphForOU = loadMindgraphForOU;
+window.addEventListener('beforeunload', (e) => { if (isGraphDirty) { e.preventDefault(); e.returnValue = ''; } });

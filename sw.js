@@ -1,14 +1,17 @@
-const CACHE_NAME = 'mindhub-pwa-v3';
+const CACHE_NAME = 'mindhub-pwa-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './style.css',
   './db.js',
   './zip-utils.js',
+  './docx-utils.js',
   './migrations.js',
   './backup.js',
   './home.js',
   './mindgraph.js',
+  './cometolive.js',
+  './mindflow.js',
   './modules-stub.js',
   './main.js',
   './manifest.json',
@@ -16,17 +19,13 @@ const STATIC_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
   );
   self.clients.claim();
 });
@@ -46,9 +45,7 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       }).catch(() => {
-        if (event.request.mode === 'navigate') {
-          return caches.match('./index.html');
-        }
+        if (event.request.mode === 'navigate') return caches.match('./index.html');
       });
     })
   );

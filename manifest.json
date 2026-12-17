@@ -1,7 +1,7 @@
 {
-  "name": "MindHub — Mindgraph · Mindflow · Lorenet",
+  "name": "MindHub — OU · Mindgraph · Mindflow · Come to live · Lorenet",
   "short_name": "MindHub",
-  "description": "Không gian tư duy đa mô-đun chạy offline với IndexedDB và sao lưu phân tầng ZIP",
+  "description": "Không gian làm việc đa OU chạy offline với IndexedDB, sao lưu phân tầng ZIP và xuất nhập DOCX/TXT/PDF",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",
