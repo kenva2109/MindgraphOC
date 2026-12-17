@@ -1,14 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#2563eb"/>
-  <g stroke="#ffffff" stroke-width="22" stroke-linecap="round">
-    <line x1="256" y1="256" x2="136" y2="146"/>
-    <line x1="256" y1="256" x2="386" y2="156"/>
-    <line x1="256" y1="256" x2="156" y2="376"/>
-    <line x1="256" y1="256" x2="366" y2="366"/>
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="50%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="url(#g)"/>
+  <g stroke="#ffffff" stroke-width="18" stroke-linecap="round" opacity="0.9">
+    <line x1="256" y1="256" x2="146" y2="152"/>
+    <line x1="256" y1="256" x2="372" y2="158"/>
+    <line x1="256" y1="256" x2="256" y2="386"/>
   </g>
-  <circle cx="256" cy="256" r="56" fill="#ffffff"/>
-  <circle cx="136" cy="146" r="34" fill="#bfdbfe"/>
-  <circle cx="386" cy="156" r="34" fill="#bfdbfe"/>
-  <circle cx="156" cy="376" r="34" fill="#bfdbfe"/>
-  <circle cx="366" cy="366" r="34" fill="#bfdbfe"/>
+  <circle cx="256" cy="256" r="48" fill="#ffffff"/>
+  <circle cx="146" cy="152" r="34" fill="#bfdbfe"/>
+  <circle cx="372" cy="158" r="34" fill="#ddd6fe"/>
+  <circle cx="256" cy="386" r="34" fill="#bae6fd"/>
 </svg>

@@ -1,7 +1,5 @@
 /* =========================================================
    zip-utils.js - Tạo & giải nén file .zip chuẩn (Zero-dependency)
-   - Ghi: Phương thức STORE (nhanh, nhẹ RAM, tương thích mọi HĐH)
-   - Đọc: Hỗ trợ cả STORE (0) và DEFLATE (8 qua DecompressionStream)
    ========================================================= */
 (function (global) {
     const CRC_TABLE = new Uint32Array(256);
@@ -41,44 +39,42 @@
             const crc = crc32(dataBytes);
             const size = dataBytes.length;
 
-            // Local File Header (30 bytes + name)
             const localHeader = new ArrayBuffer(30 + nameBytes.length);
             const lv = new DataView(localHeader);
             lv.setUint32(0, 0x04034b50, true);
-            lv.setUint16(4, 20, true);           // version needed
-            lv.setUint16(6, 0x0800, true);       // UTF-8 flag
-            lv.setUint16(8, 0, true);            // STORE
+            lv.setUint16(4, 20, true);
+            lv.setUint16(6, 0x0800, true);
+            lv.setUint16(8, 0, true);
             lv.setUint16(10, dosTime, true);
             lv.setUint16(12, dosDate, true);
             lv.setUint32(14, crc, true);
             lv.setUint32(18, size, true);
             lv.setUint32(22, size, true);
             lv.setUint16(26, nameBytes.length, true);
-            lv.setUint16(28, 0, true);           // extra len
+            lv.setUint16(28, 0, true);
             new Uint8Array(localHeader, 30).set(nameBytes);
 
             localParts.push(new Uint8Array(localHeader), dataBytes);
 
-            // Central Directory Header (46 bytes + name)
             const centralHeader = new ArrayBuffer(46 + nameBytes.length);
             const cv = new DataView(centralHeader);
             cv.setUint32(0, 0x02014b50, true);
-            cv.setUint16(4, 20, true);           // version made by
-            cv.setUint16(6, 20, true);           // version needed
-            cv.setUint16(8, 0x0800, true);       // UTF-8 flag
-            cv.setUint16(10, 0, true);           // STORE
+            cv.setUint16(4, 20, true);
+            cv.setUint16(6, 20, true);
+            cv.setUint16(8, 0x0800, true);
+            cv.setUint16(10, 0, true);
             cv.setUint16(12, dosTime, true);
             cv.setUint16(14, dosDate, true);
             cv.setUint32(16, crc, true);
             cv.setUint32(20, size, true);
             cv.setUint32(24, size, true);
             cv.setUint16(28, nameBytes.length, true);
-            cv.setUint16(30, 0, true);           // extra len
-            cv.setUint16(32, 0, true);           // comment len
-            cv.setUint16(34, 0, true);           // disk start
-            cv.setUint16(36, 0, true);           // internal attr
-            cv.setUint32(38, 0, true);           // external attr
-            cv.setUint32(42, offset, true);      // relative offset of local header
+            cv.setUint16(30, 0, true);
+            cv.setUint16(32, 0, true);
+            cv.setUint16(34, 0, true);
+            cv.setUint16(36, 0, true);
+            cv.setUint32(38, 0, true);
+            cv.setUint32(42, offset, true);
             new Uint8Array(centralHeader, 46).set(nameBytes);
 
             centralParts.push(new Uint8Array(centralHeader));
@@ -88,7 +84,6 @@
         let cdSize = 0;
         for (const p of centralParts) cdSize += p.length;
 
-        // End of Central Directory (22 bytes)
         const eocd = new ArrayBuffer(22);
         const ev = new DataView(eocd);
         ev.setUint32(0, 0x06054b50, true);
@@ -105,7 +100,7 @@
 
     async function inflateRaw(compressedBytes) {
         if (typeof DecompressionStream === 'undefined') {
-            throw new Error('Trình duyệt không hỗ trợ giải nén DEFLATE. Hãy dùng file ZIP xuất trực tiếp từ ứng dụng.');
+            throw new Error('Trình duyệt không hỗ trợ giải nén DEFLATE.');
         }
         const ds = new DecompressionStream('deflate-raw');
         const writer = ds.writable.getWriter();
@@ -134,7 +129,6 @@
         const view = new DataView(arrayBuffer);
         const decoder = new TextDecoder('utf-8');
 
-        // Find End of Central Directory (0x06054b50)
         const minOffset = Math.max(0, bytes.length - 65557);
         let eocdOffset = -1;
         for (let i = bytes.length - 22; i >= minOffset; i--) {
@@ -143,13 +137,10 @@
                 break;
             }
         }
-        if (eocdOffset === -1) {
-            throw new Error('File ZIP không hợp lệ (không tìm thấy EOCD).');
-        }
+        if (eocdOffset === -1) throw new Error('File ZIP không hợp lệ.');
 
         const totalEntries = view.getUint16(eocdOffset + 10, true);
         const cdOffset = view.getUint32(eocdOffset + 16, true);
-
         const files = new Map();
         let ptr = cdOffset;
 
@@ -166,11 +157,10 @@
 
             const name = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
             ptr += 46 + nameLen + extraLen + commentLen;
-
             if (name.endsWith('/')) continue;
 
             if (view.getUint32(localOffset, true) !== 0x04034b50) {
-                throw new Error('Local File Header của file ZIP bị lỗi tại: ' + name);
+                throw new Error('Local File Header lỗi tại: ' + name);
             }
             const lNameLen = view.getUint16(localOffset + 26, true);
             const lExtraLen = view.getUint16(localOffset + 28, true);
@@ -178,21 +168,13 @@
             const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
 
             let content;
-            if (method === 0) {
-                content = rawSlice.slice();
-            } else if (method === 8) {
-                content = await inflateRaw(rawSlice);
-            } else {
-                throw new Error(`Phương thức nén ZIP (${method}) chưa được hỗ trợ ở file: ${name}`);
-            }
+            if (method === 0) content = rawSlice.slice();
+            else if (method === 8) content = await inflateRaw(rawSlice);
+            else throw new Error(`Phương thức nén ZIP (${method}) chưa hỗ trợ: ${name}`);
             files.set(name, content);
         }
-
         return files;
     }
 
-    global.ZipUtils = {
-        createZipBlob,
-        parseZipArrayBuffer
-    };
+    global.ZipUtils = { createZipBlob, parseZipArrayBuffer };
 })(window);

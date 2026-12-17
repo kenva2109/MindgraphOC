@@ -1,10 +1,10 @@
 {
-  "name": "Hệ Thống Đồ Thị Tư Duy (Offline)",
-  "short_name": "MindGraph",
-  "description": "Không gian đồ thị tư duy chạy offline với lưu trữ IndexedDB và sao lưu ZIP",
+  "name": "MindHub — Mindgraph · Mindflow · Lorenet",
+  "short_name": "MindHub",
+  "description": "Không gian tư duy đa mô-đun chạy offline với IndexedDB và sao lưu phân tầng ZIP",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#f8fafc",
+  "background_color": "#0f172a",
   "theme_color": "#2563eb",
   "icons": [
     {

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Hệ Thống Đồ Thị Tư Duy (Offline IndexedDB)</title>
+    <title>MindHub — Mindgraph · Mindflow · Lorenet</title>
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" type="image/svg+xml" href="./icon.svg">
     <meta name="theme-color" content="#2563eb">
@@ -13,15 +13,590 @@
     <div id="toast-container"></div>
 
     <div id="file-protocol-warning">
-        ⚠️ Bạn đang mở trực tiếp bằng <b>file://</b>. Service Worker chạy offline và độ bền IndexedDB có thể bị trình duyệt hạn chế. Hãy chạy qua <b>start-server.bat / start-server.sh</b> (localhost) hoặc host tĩnh trên GitHub/Cloudflare Pages.
+        ⚠️ Bạn đang mở trực tiếp bằng <b>file://</b>. Service Worker chạy offline và độ bền IndexedDB có thể bị trình duyệt hạn chế. Hãy chạy qua <b>start-server.bat / start-server.sh</b> (localhost) hoặc host tĩnh trên GitHub Pages.
     </div>
 
-    <!-- MODAL ẢNH -->
+    <!-- =========================================================
+         VIEW 1: TRANG CHỦ (HOME PORTAL)
+         ========================================================= -->
+    <section id="home-view" class="app-section active-section">
+        <div id="home-bg-image-layer"></div>
+        <div id="home-bg-overlay-layer"></div>
+
+        <div id="home-topbar">
+            <button id="btn-home-edit-toggle" class="home-glass-btn" onclick="HomePortal.toggleEditMode()">✏️ Chỉnh sửa Trang chủ</button>
+            <button class="home-glass-btn" onclick="HomePortal.openBgModal()">🎨 Nền &amp; Lớp phủ</button>
+            <button class="home-glass-btn" onclick="openBackupCenter('full-web')">📦 Sao lưu / Khôi phục</button>
+            <button class="home-glass-btn" onclick="openStorageModal()">💾 Bộ nhớ</button>
+        </div>
+
+        <div id="home-container">
+            <!-- Hàng 1: Title 1 -->
+            <div class="home-editable-wrap">
+                <button class="home-inline-edit-btn" onclick="HomePortal.openTextModal('title1')">✏️ Sửa Tiêu đề 1</button>
+                <h1 id="home-title-1" class="home-text-display"></h1>
+            </div>
+
+            <!-- Hàng 2: Title 2 -->
+            <div class="home-editable-wrap">
+                <button class="home-inline-edit-btn" onclick="HomePortal.openTextModal('title2')">✏️ Sửa Tiêu đề 2</button>
+                <h2 id="home-title-2" class="home-text-display"></h2>
+            </div>
+
+            <!-- Hàng 3: Nội dung giới thiệu -->
+            <div class="home-editable-wrap">
+                <button class="home-inline-edit-btn" onclick="HomePortal.openTextModal('intro')">✏️ Sửa Giới thiệu</button>
+                <p id="home-intro" class="home-text-display"></p>
+            </div>
+
+            <!-- Hàng 4 (Chính giữa): Biểu tượng 3 chuyên mục chính (nền trong suốt) -->
+            <div id="home-modules-row"></div>
+
+            <!-- Dưới hàng biểu tượng: 3 ô / hàng ghi chú hoặc trang trí -->
+            <div id="home-notes-section">
+                <div id="home-notes-toolbar">
+                    <span><b>Khu vực 3 ô ghi chú / trang trí:</b></span>
+                    <button class="home-glass-btn" style="padding:4px 10px; font-size:12px;" onclick="HomePortal.toggleNotesLayout()">⇄ Đổi kiểu: 3 ô ngang / 3 hàng dọc</button>
+                    <label style="display:flex; align-items:center; gap:5px;">Màu chữ:
+                        <input type="color" id="home-notes-color-input" onchange="HomePortal.updateNotesStyle()" style="width:24px; height:24px; border:none; cursor:pointer;">
+                    </label>
+                    <label style="display:flex; align-items:center; gap:5px;">Nền mờ ô:
+                        <input type="range" id="home-notes-opacity-input" min="0" max="0.85" step="0.02" oninput="HomePortal.updateNotesStyle()" style="width:90px;">
+                    </label>
+                </div>
+                <div id="home-notes-grid" class="layout-grid"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =========================================================
+         VIEW 2: CHUYÊN MỤC MINDGRAPH
+         ========================================================= -->
+    <section id="mindgraph-view" class="app-section">
+        <header id="app-header">
+            <div class="header-content">
+                <div class="brand">
+                    <button class="btn-primary" onclick="navigateTo('home')" title="Quay về Trang chủ">🏠 Trang chủ</button>
+                    <img id="web-avatar" src="" alt="Logo" title="Đổi Ảnh đại diện Mindgraph" onclick="manageBackground('webAvatar')">
+                    <div>
+                        <h2 id="web-title" style="margin:0; font-size:18px; cursor:pointer;" title="Bấm để đổi tên" onclick="changeWebTitle()">Mindgraph</h2>
+                    </div>
+                </div>
+                <div style="display:flex; gap: 6px; align-items:center; flex-wrap:wrap;">
+                    <label class="view-ctrl" style="display:flex; align-items:center; gap:5px; margin:0; flex:0 0 auto; min-width:auto;" title="Màu Giao Diện Mindgraph">
+                        🎨 Màu: <input type="color" id="theme-color-input" onchange="changeThemeColor(this.value)" style="padding:0; border:none; width:22px; height:22px; cursor:pointer; background:transparent;">
+                    </label>
+                    <span style="color:var(--border);">|</span>
+                    <button class="btn-glossary" onclick="openGlossary()">📖 Từ Điển</button>
+                    <span style="color:var(--border);">|</span>
+                    <button onclick="manageBackground('mainBg')">🌍 Nền</button>
+                    <button onclick="manageBackground('webBanner')">🖼 Nền Header</button>
+                    <span style="color:var(--border);">|</span>
+                    <button onclick="openStorageModal()" title="Xem dung lượng IndexedDB &amp; dọn ảnh rác">💾 Bộ nhớ</button>
+                    <button class="btn-action" onclick="openBackupCenter('core-mindgraph')" title="Sao lưu &amp; Khôi phục Mindgraph hoặc toàn web">📦 Sao lưu / Khôi phục</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Màn hình Dashboard Mindgraph -->
+        <main id="dashboard-view">
+            <button id="restore-folder-btn" class="floating-restore-btn" onclick="toggleFolderPanel(true)">☰ Mở Thư Mục</button>
+            <div class="folder-column" id="panel-folders">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <h3 style="margin:0;">📁 Thư mục</h3>
+                    <div style="display:flex; gap: 4px; align-items:center;">
+                        <button onclick="openOverlayEditor('folderPanel')" title="Đổi màu &amp; độ mờ Lớp Phủ">🎨</button>
+                        <button onclick="manageBackground('folderPanelBg')" title="Đổi nền Thư mục">🖼</button>
+                        <button class="btn-primary" onclick="createFolder()">+ Thêm</button>
+                        <button class="collapse-btn" onclick="toggleFolderPanel(false)">◀</button>
+                    </div>
+                </div>
+                <div class="view-controls">
+                    <select id="folder-sort" class="view-ctrl" onchange="changeSetting('folderSort', this.value)">
+                        <option value="manual">Sắp xếp: Kéo thả</option>
+                        <option value="name-asc">Tên (A → Z)</option>
+                        <option value="name-desc">Tên (Z → A)</option>
+                        <option value="created-desc">Tạo: Mới nhất</option>
+                        <option value="created-asc">Tạo: Cũ nhất</option>
+                        <option value="modified-desc">Sửa: Gần đây</option>
+                        <option value="modified-asc">Sửa: Lâu nhất</option>
+                    </select>
+                    <select id="folder-size" class="view-ctrl" onchange="changeSetting('folderSize', this.value)">
+                        <option value="lg">Cỡ: Lớn</option>
+                        <option value="md">Cỡ: Vừa (Thẻ)</option>
+                        <option value="mini">Cỡ: Mini</option>
+                    </select>
+                </div>
+                <div id="folder-list" class="folder-list size-lg"></div>
+            </div>
+            <div id="dashboard-resizer" class="resizer-v"></div>
+            <div class="file-column" id="panel-files">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <h3 id="current-folder-title" style="margin:0;">Chọn thư mục...</h3>
+                    <div style="display:flex; gap: 6px;">
+                        <button id="btn-file-overlay" style="display:none;" onclick="openOverlayEditor('filePanel', currentFolderId)">🎨</button>
+                        <button id="btn-file-bg" style="display:none;" onclick="manageBackground('filePanelBg', currentFolderId)">🖼</button>
+                        <button id="btn-new-file" class="btn-primary" style="display:none;" onclick="createGraphFile()">+ Tạo Đồ Thị Mới</button>
+                    </div>
+                </div>
+                <div class="view-controls" id="file-controls" style="display:none;">
+                    <select id="file-sort" class="view-ctrl" style="max-width: 200px;" onchange="changeSetting('fileSort', this.value)">
+                        <option value="manual">Sắp xếp: Kéo thả</option>
+                        <option value="name-asc">Tên (A → Z)</option>
+                        <option value="name-desc">Tên (Z → A)</option>
+                        <option value="created-desc">Tạo: Mới nhất</option>
+                        <option value="created-asc">Tạo: Cũ nhất</option>
+                        <option value="modified-desc">Sửa: Gần đây</option>
+                        <option value="modified-asc">Sửa: Lâu nhất</option>
+                    </select>
+                    <select id="file-size" class="view-ctrl" style="max-width: 200px;" onchange="changeSetting('fileSize', this.value)">
+                        <option value="lg">Cỡ: Lớn</option>
+                        <option value="md">Cỡ: Vừa (Thẻ)</option>
+                        <option value="mini">Cỡ: Mini</option>
+                    </select>
+                </div>
+                <div id="file-list" class="file-list size-lg"></div>
+            </div>
+        </main>
+
+        <!-- Màn hình Làm việc Đồ thị -->
+        <main id="workspace-view">
+            <button id="restore-editor-btn" class="floating-restore-btn" onclick="toggleEditorPanel(true)">☰ Mở Soạn Thảo</button>
+            <div id="graph-wrapper">
+                <div class="graph-toolbar">
+                    <div class="toolbar-row">
+                        <button onclick="backToDashboard()">⬅ Trở Về</button><span style="color:var(--border);">|</span>
+                        <button onclick="manageBackground('graphBg')" title="Nền Bảng Vẽ Đồ Thị">🖼 Nền Đồ Thị</button><span style="color:var(--border);">|</span>
+                        <button id="btn-undo" onclick="undoAction()" disabled title="Hoàn tác (Ctrl+Z)">↶</button>
+                        <button id="btn-redo" onclick="redoAction()" disabled title="Làm lại (Ctrl+Y)">↷</button><span style="color:var(--border);">|</span>
+                        <button onclick="changeZoom(-0.1)">-</button>
+                        <span id="zoom-display" style="font-size:13px; font-weight:bold; cursor:pointer; padding: 0 4px;" onclick="resetZoom()">100%</span>
+                        <button onclick="changeZoom(0.1)">+</button><span style="color:var(--border);">|</span>
+                        <button class="btn-primary" onclick="addNode()">+ Tạo Điểm</button>
+                        <button id="btn-select-mode" onclick="toggleSelectMode()">🖱 Chọn điểm: Tắt</button>
+                        <button class="btn-primary" onclick="saveCurrentGraph(false)" title="Lưu ngay (Ctrl+S)">💾 Lưu</button>
+                        <span id="save-status-badge" class="saved">✓ Đã lưu</span>
+                    </div>
+
+                    <div class="toolbar-row">
+                        <b style="font-size:12px;">Vùng làm việc:</b>
+                        <select id="active-subgraph-select" class="view-ctrl" style="min-width: 150px; padding:6px; flex:0 0 auto;" onchange="changeActiveSubgraph(this.value)">
+                            <option value="">Toàn bộ đồ thị (Gốc)</option>
+                        </select>
+                        <button id="btn-toggle-subgraph" class="btn-action" style="display:none;" onclick="toggleCurrentSubgraph()">Thu gọn Đồ thị</button>
+                        <button id="btn-delete-subgraph" style="display:none; border-color:#ef4444; color:#ef4444; margin-left:6px;" onclick="promptDeleteSubgraph()">🗑 Xóa Đồ thị</button>
+                        <span style="color:var(--border); margin:0 5px;">|</span>
+                        <button id="btn-incorporate" class="view-ctrl" style="display:none; background: #e0f2fe; font-weight:bold; flex:0 0 auto; min-width:auto;" onclick="toggleIncorporateMode()">➕ Click hội nhập</button>
+                        <button id="btn-expel" class="view-ctrl" style="display:none; background: #fee2e2; font-weight:bold; flex:0 0 auto; min-width:auto;" onclick="toggleExpelMode()">➖ Click khai trừ</button>
+                    </div>
+
+                    <div class="toolbar-row" id="bulk-toolbar" style="display:none; background: rgba(217,119,6,0.1); padding:6px 8px; border-radius:6px; border:1px solid #d97706;">
+                        <b style="font-size:12px; color:#d97706; margin-right:5px;">Đã chọn <span id="bulk-count">0</span> điểm:</b>
+                        <button onclick="copySelected()">📑 Copy</button>
+                        <button onclick="cutSelected()">✂ Cut</button><span style="color:var(--border);">|</span>
+                        <button class="btn-glossary" onclick="openSubgraphModal()">📦 Gom thành Đồ thị con</button>
+                        <button class="btn-warning" onclick="splitSelectedNodes()">✂ Tách ra File mới</button>
+                    </div>
+
+                    <div class="toolbar-row" id="paste-toolbar" style="display:none;">
+                        <button class="btn-action" onclick="pasteClipboard()">📋 Dán Tổ hợp điểm</button>
+                        <button onclick="clearClipboard()" style="padding:4px 8px; font-size:11px;">Xóa bộ nhớ đệm</button>
+                    </div>
+                </div>
+
+                <div id="graph-panel">
+                    <div id="graph-canvas-wrapper">
+                        <div id="graph-canvas">
+                            <svg id="edges-svg"></svg>
+                            <div id="nodes-layer"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="workspace-resizer" class="resizer-v"></div>
+
+            <div id="editor-panel">
+                <div id="editor-empty" style="text-align:center; margin-top:60px; opacity: 0.7;">
+                    Bấm vào 1 Điểm trên bảng vẽ để soạn thảo.<br><br>
+                    <button onclick="manageBackground('editorBg')">🖼 Đổi nền</button>
+                    <button class="collapse-btn" style="border:1px solid var(--border);" onclick="toggleEditorPanel(false)">Thu gọn Bảng Soạn thảo ▶</button>
+                </div>
+                <div id="editor-active" style="display:none; flex-direction:column; gap:12px; height:100%;">
+                    <div id="editor-collapsed-warning" style="display:none; padding:10px; background:rgba(217,119,6,0.1); border:1px solid #d97706; border-radius:6px; margin-bottom:5px;"></div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <input type="text" id="node-title-input" placeholder="Tên điểm..." style="font-size:16px; font-weight:bold; flex:1; padding:8px; border:1px solid var(--border); border-radius:6px;" onfocus="initUndoForText()" onblur="commitUndoForText()" oninput="handleInputAbbreviation(event); updateActiveNodeTitle()">
+                        <button class="btn-danger" style="margin-left:8px;" onclick="deleteActiveNode()">Xóa</button>
+                        <button class="collapse-btn" style="margin-left:8px; border:1px solid var(--border) !important;" onclick="toggleEditorPanel(false)">▶ Ẩn</button>
+                    </div>
+                    <div class="rte-toolbar">
+                        <button onclick="execCmd('bold')"><b>B</b></button>
+                        <button onclick="execCmd('italic')"><i>I</i></button>
+                        <button onclick="execCmd('underline')"><u>U</u></button>
+                        <input type="color" onchange="execCmd('foreColor', this.value)" style="width:28px;height:28px;padding:0;border:none;cursor:pointer;" title="Màu chữ">
+                        <input type="color" value="#ffff00" onchange="execCmd('hiliteColor', this.value)" style="width:28px;height:28px;padding:0;border:none;cursor:pointer;" title="Màu nền">
+                        <button onclick="insertLink()">🔗 Link</button>
+                        <button onclick="insertImageToEditor()" title="Chèn ảnh (Lưu Blob vào IndexedDB)">🖼 Ảnh</button>
+                        <button onclick="manageBackground('editorBg')">🖼 Nền</button>
+                        <span style="color:var(--border); margin:0 4px;">|</span>
+                        <button class="btn-glossary" style="padding:4px 8px; font-size:12px;" onclick="formatEditorContent()">✨ Áp dụng Ghi chú</button>
+                        <span style="color:var(--border); margin:0 4px;">|</span>
+                        <button onclick="selectConnectedFromEditor()" title="Chọn cụm liên kết" class="btn-action" style="padding:4px 8px; font-size:12px;">🔗 Chọn cụm liên kết</button>
+                    </div>
+                    <div id="rte-content" contenteditable="true" onfocus="initUndoForText()" onblur="handleEditorBlur()" oninput="handleEditorInput(event)"></div>
+                    <div class="links-box">
+                        <h4 style="margin:0 0 8px 0;">🔗 Nối kết:</h4>
+                        <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
+                            <select id="link-target-select" style="flex:1; min-width:120px; padding:6px; border-radius:4px;"></select>
+                            <input type="text" id="link-label-input" placeholder="Ghi chú nối..." style="flex:1; min-width:120px; padding:6px; border-radius:4px;" oninput="handleInputAbbreviation(event)">
+                            <button class="btn-primary" onclick="connectToExistingNode()">Nối</button>
+                            <button onclick="connectToNewNode()">+ Rẽ nhánh</button>
+                        </div>
+                        <div id="active-node-edges"></div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </section>
+
+    <!-- =========================================================
+         VIEW 3: CHUYÊN MỤC MINDFLOW (TẠM ĐỂ TRỐNG - SẴN SÀNG MỞ RỘNG)
+         ========================================================= -->
+    <section id="mindflow-view" class="app-section">
+        <header class="module-shell-header">
+            <div class="brand">
+                <button class="btn-primary" onclick="navigateTo('home')">🏠 Trang chủ</button>
+                <h2 style="margin:0; font-size:18px;">🌊 Mindflow</h2>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button onclick="openStorageModal()">💾 Bộ nhớ</button>
+                <button class="btn-action" onclick="openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục Mindflow</button>
+            </div>
+        </header>
+        <div class="module-shell-body">
+            <div class="module-placeholder-card">
+                <h2>🌊 Không gian Mindflow</h2>
+                <p>Chuyên mục này đang để trống theo yêu cầu để bạn bổ sung thiết kế và tính năng sau.</p>
+                <p>Cơ sở dữ liệu <code>mindflow_items</code>, <code>mindflow_tags</code> cùng luồng sao lưu / khôi phục cốt lõi (tách biệt giao diện, có gắn <code>schemaVersion</code>) đã được khởi tạo sẵn trong IndexedDB.</p>
+                <div id="mindflow-stats-pill" class="module-stat-pill">Đang tải thống kê...</div>
+                <div style="display:flex; gap:8px; margin-top:6px;">
+                    <button onclick="navigateTo('home')">⬅ Về Trang chủ</button>
+                    <button class="btn-action" onclick="openBackupCenter('core-mindflow')">📦 Mở Trung tâm Sao lưu</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =========================================================
+         VIEW 4: CHUYÊN MỤC LORENET (TẠM ĐỂ TRỐNG - SẴN SÀNG MỞ RỘNG)
+         ========================================================= -->
+    <section id="lorenet-view" class="app-section">
+        <header class="module-shell-header">
+            <div class="brand">
+                <button class="btn-primary" onclick="navigateTo('home')">🏠 Trang chủ</button>
+                <h2 style="margin:0; font-size:18px;">🌐 Lorenet</h2>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button onclick="openStorageModal()">💾 Bộ nhớ</button>
+                <button class="btn-action" onclick="openBackupCenter('core-lorenet')">📦 Sao lưu / Khôi phục Lorenet</button>
+            </div>
+        </header>
+        <div class="module-shell-body">
+            <div class="module-placeholder-card">
+                <h2>🌐 Không gian Lorenet</h2>
+                <p>Chuyên mục này đang để trống theo yêu cầu để bạn bổ sung thiết kế sau khi định hình cấu trúc.</p>
+                <p>Kho lưu trữ mở <code>lorenet_records</code> + <code>lorenetMeta</code> và bộ di cư schema trong <code>migrations.js</code> đã sẵn sàng để mọi bản nâng cấp tương lai đều tương thích ngược với file sao lưu.</p>
+                <div id="lorenet-stats-pill" class="module-stat-pill">Đang tải thống kê...</div>
+                <div style="display:flex; gap:8px; margin-top:6px;">
+                    <button onclick="navigateTo('home')">⬅ Về Trang chủ</button>
+                    <button class="btn-action" onclick="openBackupCenter('core-lorenet')">📦 Mở Trung tâm Sao lưu</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- =========================================================
+         CÁC MODAL DÙNG CHUNG & MODAL CHỈNH SỬA TRANG CHỦ
+         ========================================================= -->
+
+    <!-- MODAL TRUNG TÂM SAO LƯU & KHÔI PHỤC -->
+    <div id="backup-center-modal" class="modal-wrapper">
+        <div class="modal-box" style="width: 720px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3 class="modal-title" style="margin:0;">📦 Trung tâm Sao lưu &amp; Khôi phục (.zip)</h3>
+                <button onclick="closeBackupCenter()" style="padding:2px 8px;">✕</button>
+            </div>
+            <p style="font-size:12px; opacity:0.85; margin:6px 0 0 0;">
+                Gói <b>Cốt lõi chuyên mục</b> chỉ chứa dữ liệu quan trọng (KHÔNG chứa ảnh nền, màu sắc, bố cục giao diện) và khi khôi phục sẽ giữ nguyên giao diện cùng các chuyên mục khác. Mọi gói đều gắn <code>schemaVersion</code> để tương thích khi cập nhật web.
+            </p>
+
+            <div class="backup-grid">
+                <!-- Card 1: Toàn bộ Web -->
+                <div id="backup-card-full-web" class="backup-card">
+                    <div>
+                        <h4>🌍 Toàn bộ Web (Full Backup)</h4>
+                        <p>Gồm Trang chủ, màu sắc, ảnh nền, Từ điển và dữ liệu của cả 3 chuyên mục (Mindgraph, Mindflow, Lorenet).</p>
+                    </div>
+                    <div class="backup-card-actions">
+                        <button class="btn-primary" onclick="triggerExportBackup('full-web')">⬇ Sao lưu Toàn web</button>
+                        <button onclick="triggerImportBackup('any')" title="Tự nhận diện gói Full, Cốt lõi, hoặc file .json/.zip cũ">⬆ Khôi phục Thông minh</button>
+                    </div>
+                </div>
+
+                <!-- Card 2: Cốt lõi Mindgraph -->
+                <div id="backup-card-core-mindgraph" class="backup-card">
+                    <div>
+                        <h4>🧠 Cốt lõi Mindgraph (Không giao diện)</h4>
+                        <p>Chỉ sao lưu Thư mục, Đồ thị, Nội dung &amp; ảnh trong node (bỏ ảnh nền, màu theme, ảnh bìa). Khôi phục giữ nguyên Trang chủ &amp; các mục khác.</p>
+                        <label style="display:flex; align-items:center; gap:6px; font-size:12px; margin-top:6px; cursor:pointer;">
+                            <input type="checkbox" id="chk-mg-include-glossary" checked> Kèm Từ điển (viết tắt &amp; từ khóa)
+                        </label>
+                    </div>
+                    <div class="backup-card-actions">
+                        <button class="btn-action" onclick="triggerExportBackup('core-mindgraph')">⬇ Sao lưu Cốt lõi</button>
+                        <button onclick="triggerImportBackup('core-mindgraph')">⬆ Khôi phục Mindgraph</button>
+                    </div>
+                </div>
+
+                <!-- Card 3: Cốt lõi Mindflow -->
+                <div id="backup-card-core-mindflow" class="backup-card">
+                    <div>
+                        <h4>🌊 Cốt lõi Mindflow (Không giao diện)</h4>
+                        <p>Chỉ sao lưu Nội dung Mindflow và danh sách Tag (+ ảnh trong nội dung). Không ảnh hưởng đến giao diện hay các mục khác.</p>
+                    </div>
+                    <div class="backup-card-actions">
+                        <button class="btn-action" onclick="triggerExportBackup('core-mindflow')">⬇ Sao lưu Cốt lõi</button>
+                        <button onclick="triggerImportBackup('core-mindflow')">⬆ Khôi phục Mindflow</button>
+                    </div>
+                </div>
+
+                <!-- Card 4: Cốt lõi Lorenet -->
+                <div id="backup-card-core-lorenet" class="backup-card">
+                    <div>
+                        <h4>🌐 Cốt lõi Lorenet (Không giao diện)</h4>
+                        <p>Sao lưu dữ liệu cốt lõi Lorenet theo cấu trúc mở có gắn phiên bản schema để tương thích khi phát triển thêm tính năng.</p>
+                    </div>
+                    <div class="backup-card-actions">
+                        <button class="btn-action" onclick="triggerExportBackup('core-lorenet')">⬇ Sao lưu Cốt lõi</button>
+                        <button onclick="triggerImportBackup('core-lorenet')">⬆ Khôi phục Lorenet</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-buttons">
+                <button onclick="closeBackupCenter()">Đóng</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CHỈNH NỀN & LỚP PHỦ TRANG CHỦ -->
+    <div id="home-bg-modal" class="modal-wrapper">
+        <div class="modal-box" style="width: 440px;">
+            <h3 class="modal-title">🎨 Nền &amp; Lớp phủ Trang chủ</h3>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Màu nền cơ bản</label>
+                    <input type="color" id="hb-bg-color" oninput="HomePortal.previewBg()" style="width:100%; height:36px; border:none; cursor:pointer;">
+                </div>
+                <div class="form-group">
+                    <label>Ảnh nền (Lưu Blob IndexedDB)</label>
+                    <div style="display:flex; gap:6px;">
+                        <button class="btn-primary" style="flex:1;" onclick="HomePortal.pickBgImage()">⬆ Up ảnh</button>
+                        <button class="btn-danger" onclick="HomePortal.clearBgImage()">Xóa ảnh</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Độ nhòe ảnh (Blur): <b id="hb-blur-val">0px</b></label>
+                <input type="range" id="hb-blur" min="0" max="25" step="0.5" oninput="HomePortal.previewBg()">
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Độ rõ / mờ ảnh (Opacity): <b id="hb-bg-opacity-val">100%</b></label>
+                <input type="range" id="hb-bg-opacity" min="0" max="1" step="0.02" oninput="HomePortal.previewBg()">
+            </div>
+
+            <hr style="border:none; border-top:1px dashed var(--border); margin:12px 0;">
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Màu lớp phủ (Overlay)</label>
+                    <input type="color" id="hb-overlay-color" oninput="HomePortal.previewBg()" style="width:100%; height:36px; border:none; cursor:pointer;">
+                </div>
+                <div class="form-group">
+                    <label>Độ mờ lớp phủ: <b id="hb-overlay-opacity-val">45%</b></label>
+                    <input type="range" id="hb-overlay-opacity" min="0" max="1" step="0.01" oninput="HomePortal.previewBg()">
+                </div>
+            </div>
+
+            <div class="modal-buttons">
+                <button onclick="HomePortal.cancelBgModal()">Hủy</button>
+                <button class="btn-primary" onclick="HomePortal.saveBgModal()">Lưu nền</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CHỈNH CHỮ TRANG CHỦ (TITLE 1 / TITLE 2 / INTRO) -->
+    <div id="home-text-modal" class="modal-wrapper">
+        <div class="modal-box" style="width: 480px;">
+            <h3 id="ht-modal-title" class="modal-title">✏️ Chỉnh sửa Văn bản</h3>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Nội dung hiển thị</label>
+                <textarea id="ht-content" class="modal-input" rows="3" style="margin:0;"></textarea>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Phông chữ (Font)</label>
+                    <select id="ht-font" class="modal-input" style="margin:0;">
+                        <option value="system-ui, -apple-system, sans-serif">Hệ thống (Sans-serif)</option>
+                        <option value="Georgia, 'Times New Roman', serif">Cổ điển (Georgia / Serif)</option>
+                        <option value="'Times New Roman', Times, serif">Times New Roman</option>
+                        <option value="'Trebuchet MS', Helvetica, sans-serif">Hiện đại (Trebuchet MS)</option>
+                        <option value="Verdana, Geneva, sans-serif">Rộng rõ (Verdana)</option>
+                        <option value="'Courier New', Consolas, monospace">Máy chữ (Monospace)</option>
+                        <option value="'Segoe Script', 'Comic Sans MS', cursive">Viết tay (Cursive)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Hoặc nhập tên Font trên máy</label>
+                    <input type="text" id="ht-custom-font" class="modal-input" style="margin:0;" placeholder="VD: Playfair Display, Inter...">
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Màu chữ</label>
+                    <input type="color" id="ht-color" style="width:100%; height:36px; border:none; cursor:pointer;">
+                </div>
+                <div class="form-group">
+                    <label>Cỡ chữ: <b id="ht-size-val">32px</b></label>
+                    <input type="range" id="ht-size" min="12" max="84" step="1" oninput="document.getElementById('ht-size-val').innerText = this.value + 'px'">
+                </div>
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Định dạng chữ</label>
+                    <div class="toggle-group">
+                        <button type="button" id="ht-btn-bold" class="toggle-chip" onclick="this.classList.toggle('active')"><b>B</b> Đậm</button>
+                        <button type="button" id="ht-btn-italic" class="toggle-chip" onclick="this.classList.toggle('active')"><i>I</i> Nghiêng</button>
+                        <button type="button" id="ht-btn-underline" class="toggle-chip" onclick="this.classList.toggle('active')"><u>U</u> Gạch chân</button>
+                        <button type="button" id="ht-btn-shadow" class="toggle-chip" onclick="this.classList.toggle('active')">✨ Bóng chữ</button>
+                    </div>
+                </div>
+                <div class="form-group" style="max-width:140px;">
+                    <label>Căn lề</label>
+                    <select id="ht-align" class="modal-input" style="margin:0;">
+                        <option value="left">Trái</option>
+                        <option value="center">Giữa</option>
+                        <option value="right">Phải</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="modal-buttons">
+                <button onclick="document.getElementById('home-text-modal').style.display='none'">Hủy</button>
+                <button class="btn-primary" onclick="HomePortal.saveTextModal()">Áp dụng</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CHỈNH BIỂU TƯỢNG CHUYÊN MỤC TRANG CHỦ (GIỮ NỀN TRONG SUỐT) -->
+    <div id="home-module-modal" class="modal-wrapper">
+        <div class="modal-box" style="width: 440px;">
+            <h3 id="hm-modal-title" class="modal-title">🖼 Tùy chỉnh Biểu tượng Chuyên mục</h3>
+            <p style="font-size:12px; opacity:0.8; margin-top:0;">
+                Hỗ trợ ảnh PNG / WebP / SVG <b>giữ nguyên nền trong suốt</b> (không bị tô nền trắng).
+            </p>
+            <div style="display:flex; justify-content:center; margin:10px 0;">
+                <div id="hm-icon-preview" style="width:110px; height:110px; border:1px dashed var(--border); border-radius:12px; display:flex; align-items:center; justify-content:center; padding:8px; background: repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%) 50% / 14px 14px;"></div>
+            </div>
+            <div style="display:flex; gap:8px; justify-content:center; margin-bottom:14px;">
+                <button class="btn-primary" onclick="HomePortal.pickModuleIcon()">⬆ Up ảnh Icon</button>
+                <button class="btn-danger" onclick="HomePortal.resetModuleIcon()">↺ Về icon mặc định</button>
+            </div>
+
+            <div class="form-group" style="margin-bottom:8px;">
+                <label>Tên hiển thị</label>
+                <input type="text" id="hm-label" class="modal-input" style="margin:0;">
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Mô tả ngắn bên dưới (có thể để trống)</label>
+                <input type="text" id="hm-subtitle" class="modal-input" style="margin:0;">
+            </div>
+
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Cỡ icon chung (3 mục): <b id="hm-size-val">112px</b></label>
+                    <input type="range" id="hm-size" min="64" max="200" step="4" oninput="document.getElementById('hm-size-val').innerText = this.value + 'px'">
+                </div>
+                <div class="form-group" style="max-width:110px;">
+                    <label>Màu nhãn</label>
+                    <input type="color" id="hm-label-color" style="width:100%; height:34px; border:none; cursor:pointer;">
+                </div>
+            </div>
+
+            <div class="modal-buttons">
+                <button onclick="document.getElementById('home-module-modal').style.display='none'">Hủy</button>
+                <button class="btn-primary" onclick="HomePortal.saveModuleModal()">Lưu thay đổi</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CHỈNH Ô GHI CHÚ / TRANG TRÍ TRANG CHỦ -->
+    <div id="home-note-modal" class="modal-wrapper">
+        <div class="modal-box" style="width: 440px;">
+            <h3 id="hn-modal-title" class="modal-title">📝 Chỉnh sửa Ô Ghi chú / Trang trí</h3>
+            <div class="form-group" style="margin-bottom:8px;">
+                <label>Tiêu đề ô (để trống nếu không cần)</label>
+                <input type="text" id="hn-title" class="modal-input" style="margin:0;">
+            </div>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Nội dung ghi chú / trang trí</label>
+                <textarea id="hn-content" class="modal-input" rows="4" style="margin:0;"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Căn lề nội dung</label>
+                <select id="hn-align" class="modal-input" style="margin:0;">
+                    <option value="left">Trái</option>
+                    <option value="center">Giữa</option>
+                    <option value="right">Phải</option>
+                </select>
+            </div>
+            <div class="modal-buttons">
+                <button onclick="document.getElementById('home-note-modal').style.display='none'">Hủy</button>
+                <button class="btn-primary" onclick="HomePortal.saveNoteModal()">Lưu ô ghi chú</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL QUẢN LÝ BỘ NHỚ -->
+    <div id="storage-modal" class="modal-wrapper">
+        <div class="modal-box" style="width: 490px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3 class="modal-title" style="margin:0;">💾 Bộ nhớ IndexedDB &amp; Bảo trì</h3>
+                <button onclick="closeStorageModal()" style="padding:2px 8px;">✕</button>
+            </div>
+            <div id="storage-stats-body" class="storage-stat-grid"></div>
+            <p id="storage-persist-note" style="font-size:12px; opacity:0.8; margin:8px 0;"></p>
+            <div class="modal-buttons" style="justify-content:space-between;">
+                <button onclick="requestPersistentStorageUI()">🔒 Xin quyền bền vững</button>
+                <div style="display:flex; gap:8px;">
+                    <button class="btn-warning" onclick="runGarbageCollection()">🧹 Dọn ảnh rác (GC)</button>
+                    <button class="btn-primary" onclick="closeStorageModal()">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL ẢNH MINDGRAPH -->
     <div id="image-action-modal" class="modal-wrapper">
         <div class="modal-box" style="width: 430px;">
             <h3 class="modal-title">Tùy chỉnh Hình ảnh</h3>
             <p style="font-size:13px; margin-bottom:15px; opacity:0.85;">
-                Nhập link ảnh trực tiếp hoặc tải ảnh từ máy (ảnh upload được nén sang WebP/JPEG dạng nhị phân trong <b>IndexedDB</b> và tự đóng gói khi sao lưu <code>.zip</code>).
+                Nhập link ảnh trực tiếp hoặc tải ảnh từ máy (ảnh upload lưu dạng nhị phân trong <b>IndexedDB</b>).
             </p>
             <input type="hidden" id="image-action-target">
             <input type="hidden" id="image-action-id">
@@ -32,26 +607,7 @@
                 <div style="display:flex; gap:8px;">
                     <button class="btn-danger" onclick="executeRemoveImage()">Xóa</button>
                     <button class="btn-primary" onclick="executeImageURL()">Lưu link</button>
-                    <button class="btn-action" onclick="executeChangeImage()" title="Cắt và lưu Blob vào IndexedDB">Upload file</button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- MODAL QUẢN LÝ BỘ NHỚ -->
-    <div id="storage-modal" class="modal-wrapper">
-        <div class="modal-box" style="width: 480px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h3 class="modal-title" style="margin:0;">💾 Bộ nhớ IndexedDB & Bảo trì</h3>
-                <button onclick="closeStorageModal()" style="padding:2px 8px;">✕</button>
-            </div>
-            <div id="storage-stats-body" class="storage-stat-grid"></div>
-            <p id="storage-persist-note" style="font-size:12px; opacity:0.8; margin:8px 0;"></p>
-            <div class="modal-buttons" style="justify-content:space-between;">
-                <button onclick="requestPersistentStorageUI()">🔒 Xin quyền bền vững</button>
-                <div style="display:flex; gap:8px;">
-                    <button class="btn-warning" onclick="runGarbageCollection()">🧹 Dọn ảnh rác (GC)</button>
-                    <button class="btn-primary" onclick="closeStorageModal()">Đóng</button>
+                    <button class="btn-action" onclick="executeChangeImage()">Upload file</button>
                 </div>
             </div>
         </div>
@@ -93,7 +649,7 @@
         </div>
     </div>
 
-    <!-- MODAL LỚP PHỦ -->
+    <!-- MODAL LỚP PHỦ MINDGRAPH -->
     <div id="overlay-modal" class="modal-wrapper">
         <div class="modal-box">
             <h3 class="modal-title">Tùy chỉnh Lớp Phủ</h3>
@@ -107,7 +663,7 @@
         </div>
     </div>
 
-    <!-- MODAL CẮT ẢNH -->
+    <!-- MODAL CẮT ẢNH MINDGRAPH -->
     <div id="cropper-modal" class="modal-wrapper">
         <div class="cropper-box">
             <h3 style="margin:0; width:100%;">Căn chỉnh Ảnh (Lưu Blob vào IndexedDB)</h3>
@@ -124,7 +680,7 @@
     <div id="custom-modal" class="modal-wrapper">
         <div class="modal-box">
             <h3 id="modal-title" class="modal-title">Tiêu đề</h3>
-            <div id="modal-msg" style="display:none; font-size:14px; margin-bottom:15px; white-space:pre-line;"></div>
+            <div id="modal-msg" style="display:none; font-size:14px; margin-bottom:15px; white-space:pre-line; line-height:1.5;"></div>
             <input type="text" id="modal-input" class="modal-input" oninput="handleInputAbbreviation(event)">
             <div class="modal-buttons">
                 <button id="btn-modal-cancel" onclick="cancelModal()">Hủy</button>
@@ -137,7 +693,7 @@
     <div id="glossary-modal" class="modal-wrapper">
         <div class="glossary-box">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h2 style="margin:0;">📖 Bảng Viết Tắt & Từ Khóa</h2>
+                <h2 style="margin:0;">📖 Bảng Viết Tắt &amp; Từ Khóa</h2>
                 <button onclick="closeGlossary()" style="font-size:18px; padding:2px 8px;">✕</button>
             </div>
             <p style="font-size:13px; opacity:0.8; margin-top:5px;">
@@ -161,200 +717,20 @@
         </div>
     </div>
 
-    <!-- HEADER -->
-    <header id="app-header">
-        <div class="header-content">
-            <div class="brand">
-                <img id="web-avatar" src="" alt="Logo" title="Đổi Ảnh đại diện Web" onclick="manageBackground('webAvatar')">
-                <div>
-                    <h2 id="web-title" style="margin:0; font-size:18px; cursor:pointer;" title="Bấm để đổi tên" onclick="changeWebTitle()">Không Gian Đồ Thị</h2>
-                </div>
-            </div>
-            <div style="display:flex; gap: 6px; align-items:center; flex-wrap:wrap;">
-                <label class="view-ctrl" style="display:flex; align-items:center; gap:5px; margin:0; flex:0 0 auto; min-width:auto;" title="Màu Giao Diện Toàn Cục">
-                    🎨 Màu: <input type="color" id="theme-color-input" onchange="changeThemeColor(this.value)" style="padding:0; border:none; width:22px; height:22px; cursor:pointer; background:transparent;">
-                </label>
-                <span style="color:var(--border);">|</span>
-                <button class="btn-glossary" onclick="openGlossary()">📖 Từ Điển</button>
-                <span style="color:var(--border);">|</span>
-                <button onclick="manageBackground('mainBg')">🌍 Nền Web</button>
-                <button onclick="manageBackground('webBanner')">🖼 Nền Header</button>
-                <span style="color:var(--border);">|</span>
-                <button onclick="openStorageModal()" title="Xem dung lượng IndexedDB & dọn ảnh rác">💾 Bộ nhớ</button>
-                <button class="btn-action" onclick="exportFullBackup()" title="Xuất file .zip chứa toàn bộ dữ liệu + ảnh gốc">⬇ Sao lưu (.zip)</button>
-                <input type="file" id="importBackupInput" accept=".zip,.json" style="display:none" onchange="importFullBackup(event)">
-                <button onclick="document.getElementById('importBackupInput').click()" title="Khôi phục từ file .zip mới hoặc .json cũ">⬆ Khôi phục</button>
-            </div>
-        </div>
-    </header>
-
-    <!-- MÀN HÌNH 1: DASHBOARD -->
-    <main id="dashboard-view">
-        <button id="restore-folder-btn" class="floating-restore-btn" onclick="toggleFolderPanel(true)">☰ Mở Thư Mục</button>
-        <div class="folder-column" id="panel-folders">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h3 style="margin:0;">📁 Thư mục</h3>
-                <div style="display:flex; gap: 4px; align-items:center;">
-                    <button onclick="openOverlayEditor('folderPanel')" title="Đổi màu & độ mờ Lớp Phủ">🎨</button>
-                    <button onclick="manageBackground('folderPanelBg')" title="Đổi nền Thư mục">🖼</button>
-                    <button class="btn-primary" onclick="createFolder()">+ Thêm</button>
-                    <button class="collapse-btn" onclick="toggleFolderPanel(false)">◀</button>
-                </div>
-            </div>
-            <div class="view-controls">
-                <select id="folder-sort" class="view-ctrl" onchange="changeSetting('folderSort', this.value)">
-                    <option value="manual">Sắp xếp: Kéo thả</option>
-                    <option value="name-asc">Tên (A → Z)</option>
-                    <option value="name-desc">Tên (Z → A)</option>
-                    <option value="created-desc">Tạo: Mới nhất</option>
-                    <option value="created-asc">Tạo: Cũ nhất</option>
-                    <option value="modified-desc">Sửa: Gần đây</option>
-                    <option value="modified-asc">Sửa: Lâu nhất</option>
-                </select>
-                <select id="folder-size" class="view-ctrl" onchange="changeSetting('folderSize', this.value)">
-                    <option value="lg">Cỡ: Lớn</option>
-                    <option value="md">Cỡ: Vừa (Thẻ)</option>
-                    <option value="mini">Cỡ: Mini</option>
-                </select>
-            </div>
-            <div id="folder-list" class="folder-list size-lg"></div>
-        </div>
-        <div id="dashboard-resizer" class="resizer-v"></div>
-        <div class="file-column" id="panel-files">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-                <h3 id="current-folder-title" style="margin:0;">Chọn thư mục...</h3>
-                <div style="display:flex; gap: 6px;">
-                    <button id="btn-file-overlay" style="display:none;" onclick="openOverlayEditor('filePanel', currentFolderId)">🎨</button>
-                    <button id="btn-file-bg" style="display:none;" onclick="manageBackground('filePanelBg', currentFolderId)">🖼</button>
-                    <button id="btn-new-file" class="btn-primary" style="display:none;" onclick="createGraphFile()">+ Tạo Đồ Thị Mới</button>
-                </div>
-            </div>
-            <div class="view-controls" id="file-controls" style="display:none;">
-                <select id="file-sort" class="view-ctrl" style="max-width: 200px;" onchange="changeSetting('fileSort', this.value)">
-                    <option value="manual">Sắp xếp: Kéo thả</option>
-                    <option value="name-asc">Tên (A → Z)</option>
-                    <option value="name-desc">Tên (Z → A)</option>
-                    <option value="created-desc">Tạo: Mới nhất</option>
-                    <option value="created-asc">Tạo: Cũ nhất</option>
-                    <option value="modified-desc">Sửa: Gần đây</option>
-                    <option value="modified-asc">Sửa: Lâu nhất</option>
-                </select>
-                <select id="file-size" class="view-ctrl" style="max-width: 200px;" onchange="changeSetting('fileSize', this.value)">
-                    <option value="lg">Cỡ: Lớn</option>
-                    <option value="md">Cỡ: Vừa (Thẻ)</option>
-                    <option value="mini">Cỡ: Mini</option>
-                </select>
-            </div>
-            <div id="file-list" class="file-list size-lg"></div>
-        </div>
-    </main>
-
-    <!-- MÀN HÌNH 2: LÀM VIỆC -->
-    <main id="workspace-view">
-        <button id="restore-editor-btn" class="floating-restore-btn" onclick="toggleEditorPanel(true)">☰ Mở Soạn Thảo</button>
-
-        <div id="graph-wrapper">
-            <div class="graph-toolbar">
-                <div class="toolbar-row">
-                    <button onclick="backToDashboard()">⬅ Trở Về</button><span style="color:var(--border);">|</span>
-                    <button onclick="manageBackground('graphBg')" title="Nền Bảng Vẽ Đồ Thị">🖼 Nền Đồ Thị</button><span style="color:var(--border);">|</span>
-                    <button id="btn-undo" onclick="undoAction()" disabled title="Hoàn tác (Ctrl+Z)">↶</button>
-                    <button id="btn-redo" onclick="redoAction()" disabled title="Làm lại (Ctrl+Y)">↷</button><span style="color:var(--border);">|</span>
-                    <button onclick="changeZoom(-0.1)">-</button>
-                    <span id="zoom-display" style="font-size:13px; font-weight:bold; cursor:pointer; padding: 0 4px;" onclick="resetZoom()">100%</span>
-                    <button onclick="changeZoom(0.1)">+</button><span style="color:var(--border);">|</span>
-                    <button class="btn-primary" onclick="addNode()">+ Tạo Điểm</button>
-                    <button id="btn-select-mode" onclick="toggleSelectMode()">🖱 Chọn điểm: Tắt</button>
-                    <button class="btn-primary" onclick="saveCurrentGraph(false)" title="Lưu ngay (Ctrl+S)">💾 Lưu</button>
-                    <span id="save-status-badge" class="saved">✓ Đã lưu</span>
-                </div>
-
-                <div class="toolbar-row">
-                    <b style="font-size:12px;">Vùng làm việc:</b>
-                    <select id="active-subgraph-select" class="view-ctrl" style="min-width: 150px; padding:6px; flex:0 0 auto;" onchange="changeActiveSubgraph(this.value)">
-                        <option value="">Toàn bộ đồ thị (Gốc)</option>
-                    </select>
-                    <button id="btn-toggle-subgraph" class="btn-action" style="display:none;" onclick="toggleCurrentSubgraph()">Thu gọn Đồ thị</button>
-                    <button id="btn-delete-subgraph" style="display:none; border-color:#ef4444; color:#ef4444; margin-left:6px;" onclick="promptDeleteSubgraph()">🗑 Xóa Đồ thị</button>
-                    <span style="color:var(--border); margin:0 5px;">|</span>
-                    <button id="btn-incorporate" class="view-ctrl" style="display:none; background: #e0f2fe; font-weight:bold; flex:0 0 auto; min-width:auto;" onclick="toggleIncorporateMode()">➕ Click hội nhập</button>
-                    <button id="btn-expel" class="view-ctrl" style="display:none; background: #fee2e2; font-weight:bold; flex:0 0 auto; min-width:auto;" onclick="toggleExpelMode()">➖ Click khai trừ</button>
-                </div>
-
-                <div class="toolbar-row" id="bulk-toolbar" style="display:none; background: rgba(217,119,6,0.1); padding:6px 8px; border-radius:6px; border:1px solid #d97706;">
-                    <b style="font-size:12px; color:#d97706; margin-right:5px;">Đã chọn <span id="bulk-count">0</span> điểm:</b>
-                    <button onclick="copySelected()">📑 Copy</button>
-                    <button onclick="cutSelected()">✂ Cut</button><span style="color:var(--border);">|</span>
-                    <button class="btn-glossary" onclick="openSubgraphModal()">📦 Gom thành Đồ thị con</button>
-                    <button class="btn-warning" onclick="splitSelectedNodes()">✂ Tách ra File mới</button>
-                </div>
-
-                <div class="toolbar-row" id="paste-toolbar" style="display:none;">
-                    <button class="btn-action" onclick="pasteClipboard()">📋 Dán Tổ hợp điểm</button>
-                    <button onclick="clearClipboard()" style="padding:4px 8px; font-size:11px;">Xóa bộ nhớ đệm</button>
-                </div>
-            </div>
-
-            <div id="graph-panel">
-                <div id="graph-canvas-wrapper">
-                    <div id="graph-canvas">
-                        <svg id="edges-svg"></svg>
-                        <div id="nodes-layer"></div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div id="workspace-resizer" class="resizer-v"></div>
-
-        <div id="editor-panel">
-            <div id="editor-empty" style="text-align:center; margin-top:60px; opacity: 0.7;">
-                Bấm vào 1 Điểm trên bảng vẽ để soạn thảo.<br><br>
-                <button onclick="manageBackground('editorBg')">🖼 Đổi nền</button>
-                <button class="collapse-btn" style="border:1px solid var(--border);" onclick="toggleEditorPanel(false)">Thu gọn Bảng Soạn thảo ▶</button>
-            </div>
-            <div id="editor-active" style="display:none; flex-direction:column; gap:12px; height:100%;">
-                <div id="editor-collapsed-warning" style="display:none; padding:10px; background:rgba(217,119,6,0.1); border:1px solid #d97706; border-radius:6px; margin-bottom:5px;"></div>
-
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                    <input type="text" id="node-title-input" placeholder="Tên điểm..." style="font-size:16px; font-weight:bold; flex:1; padding:8px; border:1px solid var(--border); border-radius:6px;" onfocus="initUndoForText()" onblur="commitUndoForText()" oninput="handleInputAbbreviation(event); updateActiveNodeTitle()">
-                    <button class="btn-danger" style="margin-left:8px;" onclick="deleteActiveNode()">Xóa</button>
-                    <button class="collapse-btn" style="margin-left:8px; border:1px solid var(--border) !important;" onclick="toggleEditorPanel(false)">▶ Ẩn</button>
-                </div>
-                <div class="rte-toolbar">
-                    <button onclick="execCmd('bold')"><b>B</b></button>
-                    <button onclick="execCmd('italic')"><i>I</i></button>
-                    <button onclick="execCmd('underline')"><u>U</u></button>
-                    <input type="color" onchange="execCmd('foreColor', this.value)" style="width:28px;height:28px;padding:0;border:none;cursor:pointer;" title="Màu chữ">
-                    <input type="color" value="#ffff00" onchange="execCmd('hiliteColor', this.value)" style="width:28px;height:28px;padding:0;border:none;cursor:pointer;" title="Màu nền">
-                    <button onclick="insertLink()">🔗 Link</button>
-                    <button onclick="insertImageToEditor()" title="Chèn ảnh (Lưu Blob vào IndexedDB)">🖼 Ảnh</button>
-                    <button onclick="manageBackground('editorBg')">🖼 Nền</button>
-                    <span style="color:var(--border); margin:0 4px;">|</span>
-                    <button class="btn-glossary" style="padding:4px 8px; font-size:12px;" onclick="formatEditorContent()">✨ Áp dụng Ghi chú</button>
-                    <span style="color:var(--border); margin:0 4px;">|</span>
-                    <button onclick="selectConnectedFromEditor()" title="Chọn cụm liên kết" class="btn-action" style="padding:4px 8px; font-size:12px;">🔗 Chọn cụm liên kết</button>
-                </div>
-                <div id="rte-content" contenteditable="true" onfocus="initUndoForText()" onblur="handleEditorBlur()" oninput="handleEditorInput(event)"></div>
-                <div class="links-box">
-                    <h4 style="margin:0 0 8px 0;">🔗 Nối kết:</h4>
-                    <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
-                        <select id="link-target-select" style="flex:1; min-width:120px; padding:6px; border-radius:4px;"></select>
-                        <input type="text" id="link-label-input" placeholder="Ghi chú nối..." style="flex:1; min-width:120px; padding:6px; border-radius:4px;" oninput="handleInputAbbreviation(event)">
-                        <button class="btn-primary" onclick="connectToExistingNode()">Nối</button>
-                        <button onclick="connectToNewNode()">+ Rẽ nhánh</button>
-                    </div>
-                    <div id="active-node-edges"></div>
-                </div>
-            </div>
-        </div>
-    </main>
-
+    <!-- INPUT FILE ẨN -->
     <input type="file" id="imagePicker" accept="image/*" style="display:none">
+    <input type="file" id="homeImagePicker" accept="image/*,.svg" style="display:none">
+    <input type="file" id="importBackupInput" accept=".zip,.json" style="display:none" onchange="handleImportBackupFile(event)">
 
+    <!-- SCRIPTS -->
     <script src="./db.js"></script>
     <script src="./zip-utils.js"></script>
-    <script src="./app.js"></script>
+    <script src="./migrations.js"></script>
+    <script src="./backup.js"></script>
+    <script src="./home.js"></script>
+    <script src="./mindgraph.js"></script>
+    <script src="./modules-stub.js"></script>
+    <script src="./main.js"></script>
     <script>
         if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
             window.addEventListener('load', () => {

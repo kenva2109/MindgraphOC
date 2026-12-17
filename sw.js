@@ -1,11 +1,16 @@
-const CACHE_NAME = 'mindgraph-pwa-v1';
+const CACHE_NAME = 'mindhub-pwa-v3';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './style.css',
   './db.js',
   './zip-utils.js',
-  './app.js',
+  './migrations.js',
+  './backup.js',
+  './home.js',
+  './mindgraph.js',
+  './modules-stub.js',
+  './main.js',
   './manifest.json',
   './icon.svg'
 ];
@@ -20,9 +25,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-      )
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
