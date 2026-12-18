@@ -118,6 +118,7 @@ async function openOU(ouId, pushHash = true) {
     const raw = await MindGraphDB.getOU(ouId);
     if (!raw) { await navigateTo('home', pushHash); return; }
     currentOuId = raw.id; currentOuRecord = MigrationEngine.normalizeOU(raw, raw.order ?? 0);
+    if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(currentOuId);
     await navigateTo('ou-hub', pushHash);
 }
 window.openOU = openOU;
@@ -125,6 +126,8 @@ window.openOU = openOU;
 async function navigateTo(sectionName, pushHash = true) {
     const valid = ['home', 'ou-hub', 'mindgraph', 'mindflow', 'cometolive', 'lorenet'];
     let target = valid.includes(sectionName) ? sectionName : 'home';
+    closeHeaderMenu();
+    if (window.ThemeDictionary) ThemeDictionary.hidePopover(true);
     await flushPendingSaves();
     if (window.RichImageTools) window.RichImageTools.deselectRichImage();
     if (target !== 'home' && !currentOuId) {
@@ -272,11 +275,242 @@ async function ensureInitialOUsAndMigration() {
     await MindGraphDB.putGraph({ id: fileId, ouId: defaultOuId, folderId: fId, name: 'Đồ thị gốc', thumb: '', order: 0, updatedAt: now, nodes: { [nId]: { id: nId, title: 'Khởi đầu', content: 'Không gian Mindgraph riêng của OU Chính.', x: 200, y: 180, subgraphIds: [] } }, edges: [], subgraphs: {} });
 }
 
+
+/* ==============================================
+   MÀU NỀN CHUNG TOÀN WEB & OVERRIDE TỪNG CHUYÊN MỤC
+   ============================================== */
+function computeSurfacePalette(hexColor) {
+    let hex = (hexColor && hexColor.startsWith('#')) ? hexColor : '#f8fafc';
+    if (hex.length === 4) hex = '#' + hex[1]+hex[1]+hex[2]+hex[2]+hex[3]+hex[3];
+    const r = parseInt(hex.substring(1, 3), 16) || 0;
+    const g = parseInt(hex.substring(3, 5), 16) || 0;
+    const b = parseInt(hex.substring(5, 7), 16) || 0;
+    const isDark = (0.2126 * r + 0.7152 * g + 0.0722 * b) < 135;
+    if (isDark) {
+        return {
+            isDark: true,
+            bg: hex,
+            panel: addLight(hex, 14),
+            text: '#f1f5f9',
+            border: 'rgba(255, 255, 255, 0.24)',
+            overlayPanel: 'rgba(0, 0, 0, 0.78)'
+        };
+    }
+    return {
+        isDark: false,
+        bg: hex,
+        panel: addLight(hex, 12),
+        text: '#1e293b',
+        border: 'rgba(0, 0, 0, 0.2)',
+        overlayPanel: 'rgba(255, 255, 255, 0.85)'
+    };
+}
+window.computeSurfacePalette = computeSurfacePalette;
+
+function applyGlobalWorkspaceTheme(hexColor) {
+    const tokens = computeSurfacePalette(hexColor);
+    const root = document.documentElement;
+    root.style.setProperty('--bg', tokens.bg);
+    root.style.setProperty('--panel', tokens.panel);
+    root.style.setProperty('--text', tokens.text);
+    root.style.setProperty('--border', tokens.border);
+    root.style.setProperty('--overlay-panel', tokens.overlayPanel);
+}
+window.applyGlobalWorkspaceTheme = applyGlobalWorkspaceTheme;
+
+let wsBgModalCb = null;
+function openWorkspaceBgModal({ title, useGlobal, color, onSave }) {
+    wsBgModalCb = onSave;
+    document.getElementById('ws-bg-modal-title').innerText = title || '🎨 Màu nền giao diện';
+    document.getElementById('ws-bg-use-global').checked = Boolean(useGlobal);
+    const colInp = document.getElementById('ws-bg-color-input');
+    colInp.value = color || (window.HomePortal ? HomePortal.getGlobalBgColor() : '#f8fafc');
+    document.getElementById('ws-bg-modal').style.display = 'flex';
+}
+window.openWorkspaceBgModal = openWorkspaceBgModal;
+
+async function saveWorkspaceBgModal() {
+    const useGlobal = document.getElementById('ws-bg-use-global').checked;
+    const color = document.getElementById('ws-bg-color-input').value;
+    document.getElementById('ws-bg-modal').style.display = 'none';
+    if (wsBgModalCb) await wsBgModalCb(useGlobal, color);
+    wsBgModalCb = null;
+}
+window.saveWorkspaceBgModal = saveWorkspaceBgModal;
+
+/* ==============================================
+   SPELLCHECK TOGGLE (GIẢM LAG BÀN PHÍM DI ĐỘNG)
+   ============================================== */
+let spellcheckEnabled = false;
+function applySpellcheckSetting(enabled) {
+    spellcheckEnabled = Boolean(enabled);
+    document.querySelectorAll('[contenteditable="true"], textarea, input[type="text"]').forEach((el) => {
+        el.setAttribute('spellcheck', spellcheckEnabled ? 'true' : 'false');
+    });
+}
+async function toggleSpellcheckSetting() {
+    applySpellcheckSetting(!spellcheckEnabled);
+    await MindGraphDB.setSetting('spellcheckEnabled', spellcheckEnabled);
+    showToast(spellcheckEnabled ? 'Đã BẬT kiểm tra chính tả trình duyệt' : 'Đã TẮT kiểm tra chính tả (gõ mượt hơn trên di động)');
+}
+window.toggleSpellcheckSetting = toggleSpellcheckSetting;
+
+/* ==============================================
+   UNIFIED 3-DOT VERTICAL HEADER OVERFLOW MENU (⋮)
+   ============================================== */
+function closeHeaderMenu() {
+    const pop = document.getElementById('global-header-menu');
+    if (pop) pop.style.display = 'none';
+}
+window.closeHeaderMenu = closeHeaderMenu;
+
+function openHeaderMenu(btnEl, context) {
+    const pop = document.getElementById('global-header-menu');
+    if (!pop) return;
+    if (pop.style.display === 'flex' && pop.dataset.ctx === context) {
+        closeHeaderMenu();
+        return;
+    }
+    pop.dataset.ctx = context;
+
+    const spellItem = `<button onclick="closeHeaderMenu(); toggleSpellcheckSetting()">🔤 Kiểm tra chính tả: <b>${spellcheckEnabled ? 'Bật' : 'Tắt (Mượt)'}</b></button>`;
+    const abbrItem = `<button onclick="closeHeaderMenu(); Abbreviations.open()">⌨️ Bảng Viết Tắt (Toàn web)</button>`;
+    const dictItem = `<button onclick="closeHeaderMenu(); ThemeDictionary.open()">📚 Từ điển Theme (OU này)</button>`;
+    const storageItem = `<button onclick="closeHeaderMenu(); openStorageModal()">💾 Quản lý Bộ nhớ (GC)</button>`;
+    const homeItem = `<button onclick="closeHeaderMenu(); navigateTo('home')">🏠 Về Trang chủ</button>`;
+    const sep = `<hr class="hm-sep">`;
+
+    let html = '';
+    if (context === 'home') {
+        html = `
+            <button onclick="closeHeaderMenu(); HomePortal.toggleEditMode('home')">✏️ Chỉnh sửa Trang chủ</button>
+            <button onclick="closeHeaderMenu(); HomePortal.openGlobalBgModal()">🎨 Màu nền chung toàn web</button>
+            <button onclick="closeHeaderMenu(); HomePortal.openBgModal('home')">🖼 Nền &amp; Lớp phủ Trang chủ</button>
+            ${sep}
+            ${abbrItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('full-web')">📦 Sao lưu / Khôi phục</button>
+            ${storageItem}
+            ${spellItem}
+        `;
+    } else if (context === 'ou-hub') {
+        html = `
+            <button onclick="closeHeaderMenu(); HomePortal.toggleEditMode('ou')">✏️ Chỉnh sửa Giao diện OU</button>
+            <button onclick="closeHeaderMenu(); HomePortal.openBgModal('ou')">🖼 Nền &amp; Lớp phủ OU</button>
+            <button onclick="closeHeaderMenu(); HomePortal.openGlobalBgModal()">🎨 Màu nền chung toàn web</button>
+            ${sep}
+            ${dictItem}
+            ${abbrItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-ou')">📦 Sao lưu / Khôi phục OU</button>
+            ${storageItem}
+            ${spellItem}
+            ${sep}
+            ${homeItem}
+        `;
+    } else if (context === 'mindgraph') {
+        const inWs = document.getElementById('workspace-view').style.display === 'flex';
+        html = `
+            <button onclick="closeHeaderMenu(); openMindgraphBgPicker()">🎨 Màu nền Mindgraph</button>
+            <button onclick="closeHeaderMenu(); manageBackground('mainBg')">🌍 Ảnh nền Mindgraph</button>
+            <button onclick="closeHeaderMenu(); manageBackground('webBanner')">🖼 Ảnh nền Header</button>
+            <button onclick="closeHeaderMenu(); manageBackground('webAvatar')">🪪 Đổi ảnh đại diện</button>
+            <button onclick="closeHeaderMenu(); changeWebTitle()">✏️ Đổi tên Mindgraph</button>
+            ${inWs ? `
+                ${sep}
+                <button onclick="closeHeaderMenu(); manageBackground('graphBg')">🖼 Ảnh nền Bảng vẽ</button>
+                <button onclick="closeHeaderMenu(); manageBackground('editorBg')">🖼 Ảnh nền Khung soạn thảo</button>
+                <button onclick="closeHeaderMenu(); formatEditorContent(false)">✨ Áp dụng Ghi chú Từ khóa</button>
+            ` : ''}
+            ${sep}
+            ${dictItem}
+            ${abbrItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindgraph')">📦 Sao lưu / Khôi phục</button>
+            ${storageItem}
+            ${spellItem}
+            ${sep}
+            ${homeItem}
+        `;
+    } else if (context === 'cometolive') {
+        html = `
+            <button onclick="closeHeaderMenu(); ComeToLive.triggerImportFile()">⬆ Nhập file (.docx / .txt)</button>
+            <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('docx')">⬇ Xuất Word (.docx)</button>
+            <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('txt')">⬇ Xuất văn bản (.txt)</button>
+            <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('pdf')">⬇ In / Lưu PDF (.pdf)</button>
+            <button onclick="closeHeaderMenu(); ComeToLive.applyGlossaryKeywords()">✨ Áp dụng Ghi chú Từ khóa</button>
+            ${sep}
+            <button onclick="closeHeaderMenu(); ComeToLive.openBgPicker()">🎨 Màu nền Come to live</button>
+            ${dictItem}
+            ${abbrItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-cometolive')">📦 Sao lưu / Khôi phục</button>
+            ${storageItem}
+            ${spellItem}
+            ${sep}
+            ${homeItem}
+        `;
+    } else if (context === 'mindflow') {
+        const sub = window.Mindflow ? Mindflow.getSubView() : 'landing';
+        html = `
+            <button onclick="closeHeaderMenu(); Mindflow.switchSubView('landing')">📌 Tổng quan Mindflow</button>
+            <button onclick="closeHeaderMenu(); Mindflow.switchSubView('flow')">💬 Mở Rootflow</button>
+            <button onclick="closeHeaderMenu(); Mindflow.switchSubView('theme')">🏷 Mở Theme &amp; Core</button>
+            ${sep}
+            ${sub === 'flow' ? `<button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('flowAppearance')">🎨 Giao diện Rootflow</button>` : ''}
+            ${sub === 'theme' ? `
+                <button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('themeFlowAppearance')">🎨 Giao diện Theme Flow</button>
+                <button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('themeCoreAppearance')">🎨 Giao diện Core</button>
+                <button onclick="closeHeaderMenu(); Mindflow.triggerImportCore()">⬆ Nhập file vào Core</button>
+                <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('docx')">⬇ Xuất Core (.docx)</button>
+                <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('txt')">⬇ Xuất Core (.txt)</button>
+                <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('pdf')">⬇ Xuất Core (.pdf)</button>
+                <button onclick="closeHeaderMenu(); Mindflow.coreApplyKeywords()">✨ Áp dụng Ghi chú Từ khóa (Core)</button>
+            ` : ''}
+            ${sep}
+            ${dictItem}
+            ${abbrItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
+            ${storageItem}
+            ${spellItem}
+            ${sep}
+            ${homeItem}
+        `;
+    } else if (context === 'lorenet') {
+        html = `
+            <button onclick="closeHeaderMenu(); LorenetModule.openBgPicker()">🎨 Màu nền Lorenet</button>
+            ${sep}
+            ${dictItem}
+            ${abbrItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-lorenet')">📦 Sao lưu / Khôi phục</button>
+            ${storageItem}
+            ${spellItem}
+            ${sep}
+            ${homeItem}
+        `;
+    }
+
+    pop.innerHTML = html;
+    pop.style.display = 'flex';
+    const rect = btnEl.getBoundingClientRect();
+    const mw = Math.min(265, window.innerWidth - 16);
+    pop.style.width = mw + 'px';
+    const left = Math.max(8, Math.min(rect.right - mw, window.innerWidth - mw - 8));
+    const top = Math.min(rect.bottom + 6, window.innerHeight - Math.min(pop.scrollHeight, window.innerHeight * 0.78) - 8);
+    pop.style.left = left + 'px';
+    pop.style.top = Math.max(8, top) + 'px';
+}
+window.openHeaderMenu = openHeaderMenu;
+document.addEventListener('click', (e) => {
+    const pop = document.getElementById('global-header-menu');
+    if (pop && pop.style.display === 'flex' && !pop.contains(e.target) && !e.target.closest('.header-more-btn')) {
+        closeHeaderMenu();
+    }
+});
+
 async function bootApp() {
     if (location.protocol === 'file:') document.getElementById('file-protocol-warning').style.display = 'block';
     try {
         await MindGraphDB.open(); MindGraphDB.requestPersistence();
         await ensureInitialOUsAndMigration();
+        await Abbreviations.load();
+        applySpellcheckSetting(await MindGraphDB.getSetting('spellcheckEnabled', false));
         await HomePortal.load();
         await applyHashRoute();
     } catch (err) { openModalAlert('Không thể khởi tạo IndexedDB: ' + err.message + '\nHãy mở cửa sổ thường qua localhost hoặc HTTPS.'); }

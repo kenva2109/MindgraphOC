@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mindhub-pwa-v4';
+const CACHE_NAME = 'mindhub-pwa-v6';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,8 @@ const STATIC_ASSETS = [
   './docx-utils.js',
   './migrations.js',
   './backup.js',
+  './abbreviations.js',
+  './dictionary.js',
   './home.js',
   './mindgraph.js',
   './cometolive.js',

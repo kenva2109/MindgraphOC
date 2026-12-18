@@ -1,13 +1,13 @@
 /* migrations.js - Chuẩn hóa Schema & Di cư Dữ liệu (v4 - Đa OU) */
 (function (global) {
-    const CURRENT_FORMAT_VERSION = 4;
-    const CURRENT_SCHEMAS = { home: 2, ou: 1, mindgraph: 2, mindflow: 2, cometolive: 1, lorenet: 1 };
+    const CURRENT_FORMAT_VERSION = 6;
+    const CURRENT_SCHEMAS = { home: 3, ou: 2, mindgraph: 2, mindflow: 3, cometolive: 1, lorenet: 1 };
 
     const DEFAULT_USER_PROFILE = { loggedIn: false, displayName: 'Khách (Offline)', email: '', avatar: '' };
 
     const DEFAULT_HOME_CONFIG = {
         schemaVersion: CURRENT_SCHEMAS.home,
-        bgColor: '#1f292e', bgImage: '', bgBlur: 0, bgOpacity: 1,
+        globalBgColor: '#f8fafc', bgColor: '#1f292e', bgImage: '', bgBlur: 0, bgOpacity: 1,
         overlayColor: '#0f172a', overlayOpacity: 0.35,
         title1: { text: 'MINDHUB WORKSPACE', font: 'system-ui, -apple-system, sans-serif', color: '#f8fafc', size: 38, bold: true, italic: false, underline: false, align: 'center', shadow: true },
         title2: { text: 'Không gian quản lý các OU (Dự án / Thế giới độc lập)', font: 'system-ui, -apple-system, sans-serif', color: '#cbd5e1', size: 18, bold: false, italic: true, underline: false, align: 'center', shadow: true },
@@ -45,13 +45,13 @@
     }
 
     const DEFAULT_MG_SETTINGS = {
-        title: 'Mindgraph', themeColor: '#ffffff', avatar: '', banner: '', mainBg: '',
+        title: 'Mindgraph', useGlobalBg: true, themeColor: '#ffffff', avatar: '', banner: '', mainBg: '',
         folderPanelBg: '', folderOverlayColor: '#ffffff', folderOverlayOpacity: 0.75,
         graphBg: '', editorBg: '', folderSort: 'manual', folderSize: 'lg', fileSort: 'manual', fileSize: 'lg', urlHistory: []
     };
 
-    const DEFAULT_FLOW_APPEARANCE = { bgColor: '#0f172a', bgImage: '', overlayColor: '#0f172a', overlayOpacity: 0.35, bubbleColor: '#1e293b', bubbleOpacity: 0.92, textColor: '#f1f5f9', zoom: 100 };
-    const DEFAULT_CORE_APPEARANCE = { bgColor: '#f1f5f9', bgImage: '', overlayColor: '#ffffff', overlayOpacity: 0.45, bubbleColor: '#ffffff', bubbleOpacity: 0.96, textColor: '#1e293b', zoom: 100 };
+    const DEFAULT_FLOW_APPEARANCE = { useGlobalBg: true, bgColor: '#0f172a', bgImage: '', overlayColor: '#0f172a', overlayOpacity: 0.35, bubbleColor: '#1e293b', bubbleOpacity: 0.92, textColor: '#f1f5f9', zoom: 100 };
+    const DEFAULT_CORE_APPEARANCE = { useGlobalBg: true, bgColor: '#f1f5f9', bgImage: '', overlayColor: '#ffffff', overlayOpacity: 0.45, bubbleColor: '#ffffff', bubbleOpacity: 0.96, textColor: '#1e293b', zoom: 100 };
 
     function createDefaultMindflowUI() {
         return {
@@ -153,6 +153,8 @@
             mindgraphSettings: normalizeMindgraphSettings(raw?.mindgraphSettings),
             glossary: normalizeGlossary(raw?.glossary),
             mindflowUI: normalizeMindflowUI(raw?.mindflowUI),
+            ctlUI: Object.assign({ useGlobalBg: true, bgColor: '' }, raw?.ctlUI || {}),
+            lorenetUI: Object.assign({ useGlobalBg: true, bgColor: '' }, raw?.lorenetUI || {}),
             lorenetMeta: (raw?.lorenetMeta && typeof raw.lorenetMeta === 'object') ? deepClone(raw.lorenetMeta) : {}
         };
     }
@@ -213,13 +215,52 @@
         };
     }
 
+    function hasMeaningfulHtml(html) {
+        if (!html || typeof html !== 'string') return false;
+        if (/<img\b/i.test(html)) return true;
+        return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0;
+    }
+
+    function normalizeCoreComponents(themeObj) {
+        const now = Date.now();
+        if (Array.isArray(themeObj?.coreComponents)) {
+            return themeObj.coreComponents.map((c, idx) => ({
+                id: c?.id || ('comp_' + now + '_' + idx),
+                title: String(c?.title ?? 'Component'),
+                description: String(c?.description ?? ''),
+                createdAt: c?.createdAt || now,
+                updatedAt: c?.updatedAt || now
+            }));
+        }
+        // Tự động di cư coreContent cũ (v4/v5) sang Component #1 để không mất dữ liệu
+        if (hasMeaningfulHtml(themeObj?.coreContent)) {
+            return [{
+                id: 'comp_mig_' + now + '_' + Math.random().toString(36).slice(2, 5),
+                title: String(themeObj.coreTitle || (themeObj.name ? themeObj.name + ' (Bản cũ)' : 'Nội dung Core (Bản cũ)')),
+                description: String(themeObj.coreContent),
+                createdAt: themeObj.createdAt || now,
+                updatedAt: themeObj.updatedAt || now
+            }];
+        }
+        return [];
+    }
+
+    function normalizeThemeAliases(rawAliases) {
+        if (!Array.isArray(rawAliases)) return [];
+        return rawAliases.map((a) => String(a || '').trim()).filter(Boolean);
+    }
+
     function migrateMindflowPayload(payload) {
         const rawItems = Array.isArray(payload?.items) ? payload.items : [];
         const rawThemes = Array.isArray(payload?.themes) ? payload.themes : (Array.isArray(payload?.tags) ? payload.tags : []);
         const themes = rawThemes.map((t, idx) => ({
             id: t?.id || ('theme_' + Date.now() + '_' + idx), ouId: t?.ouId || null,
-            name: String(t?.name || 'Theme'), isSystemHighlight: Boolean(t?.isSystemHighlight),
-            coreTitle: String(t?.coreTitle ?? (t?.name ? t.name + ' — Core' : 'Core')), coreContent: String(t?.coreContent ?? ''),
+            name: String(t?.name || 'Theme'),
+            aliases: normalizeThemeAliases(t?.aliases),
+            isSystemHighlight: Boolean(t?.isSystemHighlight),
+            coreTitle: String(t?.coreTitle ?? (t?.name ? t.name + ' — Core' : 'Core')),
+            coreComponents: normalizeCoreComponents(t),
+            coreContent: '',
             createdAt: t?.createdAt || Date.now(), updatedAt: t?.updatedAt || Date.now()
         }));
         const items = rawItems.map((it, idx) => {
@@ -295,7 +336,8 @@
                     const mf = migrateMindflowPayload(data.mindflow || {});
                     const ctl = migrateCtlPayload(data.cometolive || {});
                     const ln = migrateLorenetPayload(data.lorenet || {});
-                    return { backupType: 'full-web', sourceVersion: ver, includesUI: true, homeConfig: normalizeHomeConfig(data.homeConfig), userProfile: Object.assign(deepClone(DEFAULT_USER_PROFILE), data.userProfile || {}), ous: data.ous.map((o, i) => normalizeOU(o, i)), folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
+                    return { backupType: 'full-web', sourceVersion: ver, includesUI: true, homeConfig: normalizeHomeConfig(data.homeConfig), userProfile: Object.assign(deepClone(DEFAULT_USER_PROFILE), data.userProfile || {}), globalAbbr: Array.isArray(data.globalAbbr) ? data.globalAbbr.filter((x) => x && typeof x.key === 'string') : (data.globalGlossary?.abbr || null),
+                        legacyKeywords: Array.isArray(data.legacyKeywords) ? data.legacyKeywords : (data.globalGlossary?.kw || null), ous: data.ous.map((o, i) => normalizeOU(o, i)), folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
                 }
                 const defaultOuId = 'ou_migrated_' + Date.now();
                 const ou = normalizeOU({ id: defaultOuId, name: data.homeConfig?.title1?.text || 'OU Chính (Từ v3)', pinned: true, order: 0, hubConfig: data.homeConfig, mindgraphSettings: data.mindgraphSettings, glossary: data.glossary, lorenetMeta: data.lorenet?.meta || {} }, 0);
@@ -310,7 +352,8 @@
                 const mf = migrateMindflowPayload(data.mindflow || {});
                 const ctl = migrateCtlPayload(data.cometolive || {});
                 const ln = migrateLorenetPayload(data.lorenet || {});
-                return { backupType: 'core-all', sourceVersion: ver, includesUI: false, coreOUs: (Array.isArray(data.ous) ? data.ous : []).map((o, i) => stripOUToCore(o, i)), folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
+                return { backupType: 'core-all', sourceVersion: ver, includesUI: false, coreOUs: (Array.isArray(data.ous) ? data.ous : []).map((o, i) => stripOUToCore(o, i)), globalAbbr: Array.isArray(data.globalAbbr) ? data.globalAbbr.filter((x) => x && typeof x.key === 'string') : (data.globalGlossary?.abbr || null),
+                        legacyKeywords: Array.isArray(data.legacyKeywords) ? data.legacyKeywords : (data.globalGlossary?.kw || null), folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
             }
             if (type === 'core-ou') {
                 const mg = migrateMindgraphPayload(data.mindgraph || {}, schemas.mindgraph || 2, true);
@@ -338,6 +381,6 @@
         deepClone, dataUrlToBlob, extractMediaIdsDeep, normalizeHomeConfig, normalizeOUHubConfig, normalizeMindflowUI,
         normalizeMindgraphSettings, normalizeGlossary, normalizeOU, stripOUToCore, stripFolderToCore, stripGraphToCore,
         normalizeFolderFull, normalizeGraphFull, migrateMindgraphPayload, migrateMindflowPayload, migrateCtlPayload,
-        migrateLorenetPayload, convertLegacyV1Json, normalizeIncomingBackup
+        migrateLorenetPayload, normalizeCoreComponents, normalizeThemeAliases, hasMeaningfulHtml, convertLegacyV1Json, normalizeIncomingBackup
     };
 })(window);

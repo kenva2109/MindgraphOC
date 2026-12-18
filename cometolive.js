@@ -135,18 +135,26 @@
         badge.innerText = dirty ? '● Chưa lưu' : '✓ Đã lưu';
     }
 
+    let wordCountTimer = null;
     function updateWordCount() {
         const el = document.getElementById('ctl-editor'), counter = document.getElementById('ctl-word-count');
         if (!el || !counter) return;
-        const text = (el.innerText || '').trim();
+        // Dùng textContent thay vì innerText để KHÔNG gây forced layout reflow trên mỗi phím gõ!
+        const text = (el.textContent || '').trim();
         counter.innerText = `${text ? text.split(/\s+/).length : 0} từ · ${text.length} ký tự`;
+    }
+
+    function scheduleWordCount() {
+        if (wordCountTimer) clearTimeout(wordCountTimer);
+        wordCountTimer = setTimeout(updateWordCount, 480);
     }
 
     function scheduleAutoSave() {
         if (!activeDocId) return;
-        setSaveBadge(true); updateWordCount();
+        if (!isDirty) setSaveBadge(true);
+        scheduleWordCount();
         if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => saveCurrentDoc(true), 700);
+        saveTimer = setTimeout(() => saveCurrentDoc(true), 900);
     }
 
     async function flushSave() { if (activeDocId && isDirty) await saveCurrentDoc(true); }
@@ -157,6 +165,7 @@
         activeOuId = ouId; activeDocId = null;
         const ou = global.getCurrentOU();
         const badge = document.getElementById('ctl-ou-badge'); if (badge && ou) badge.innerText = ou.name;
+        applyCtlBg(ou);
 
         ctlFolders = await MindGraphDB.getCtlFoldersByOU(ouId);
         ctlDocs = await MindGraphDB.getCtlDocsByOU(ouId);
@@ -336,9 +345,72 @@
         const sb = document.getElementById('ctl-sidebar'), btn = document.getElementById('ctl-restore-sidebar-btn');
         const wantShow = (show !== undefined) ? show : (sb.style.display === 'none');
         sb.style.display = wantShow ? 'flex' : 'none';
-        if (btn) btn.style.display = wantShow ? 'none' : 'inline-block';
+        if (btn) btn.classList.toggle('btn-primary', wantShow);
     }
 
     global.RichImageTools = { attachImageSelection, deselectRichImage, setSelectedImgWidth, setSelectedImgAlign, deleteSelectedImg, openRichImageCropper, closeRichImageCropper, updateRichCropAspect, applyRichImageCrop };
-    global.ComeToLive = { onEnter, flushSave, selectFolder, createFolder, renameFolder, deleteFolder, createDoc, openDoc, saveCurrentDoc, deleteDoc, scheduleAutoSave, execCmd, insertLink, insertImage, exportCurrent, triggerImportFile, handleImportFile, toggleSidebar };
+    
+    function applyCtlBg(ou) {
+        const view = document.getElementById('cometolive-view');
+        if (!view || !ou) return;
+        const ui = ou.ctlUI || { useGlobalBg: true, bgColor: '' };
+        if (ui.useGlobalBg !== false || !ui.bgColor) {
+            view.style.removeProperty('--bg');
+            view.style.removeProperty('--panel');
+            view.style.removeProperty('--text');
+            view.style.removeProperty('--border');
+        } else {
+            const tokens = global.computeSurfacePalette(ui.bgColor);
+            view.style.setProperty('--bg', tokens.bg);
+            view.style.setProperty('--panel', tokens.panel);
+            view.style.setProperty('--text', tokens.text);
+            view.style.setProperty('--border', tokens.border);
+        }
+    }
+
+    function openBgPicker() {
+        const ou = global.getCurrentOU();
+        if (!ou) return;
+        const ui = ou.ctlUI || { useGlobalBg: true, bgColor: '' };
+        global.openWorkspaceBgModal({
+            title: '🎨 Màu nền riêng cho Come to live',
+            useGlobal: ui.useGlobalBg !== false,
+            color: ui.bgColor || global.HomePortal.getGlobalBgColor(),
+            onSave: async (useGlobal, color) => {
+                ou.ctlUI = { useGlobalBg: useGlobal, bgColor: useGlobal ? '' : color };
+                ou.updatedAt = Date.now();
+                await MindGraphDB.putOU(ou);
+                global.syncCurrentOURecord(ou);
+                applyCtlBg(ou);
+                global.showToast(useGlobal ? 'Come to live đã dùng lại Màu nền chung!' : 'Đã đổi màu nền Come to live!');
+            }
+        });
+    }
+
+    function undo() {
+        if (!activeDocId) return;
+        document.getElementById('ctl-editor')?.focus();
+        document.execCommand('undo');
+        scheduleAutoSave();
+    }
+
+    function redo() {
+        if (!activeDocId) return;
+        document.getElementById('ctl-editor')?.focus();
+        document.execCommand('redo');
+        scheduleAutoSave();
+    }
+
+    async function applyGlossaryKeywords() {
+        const el = document.getElementById('ctl-editor');
+        if (!activeDocId || !el || !global.ThemeDictionary) return;
+        if (await global.ThemeDictionary.applyToRichEditor(el)) {
+            scheduleAutoSave();
+            global.showToast('Đã áp dụng Từ điển Theme!');
+        } else {
+            global.showToast('Không có từ khóa Theme nào khớp.');
+        }
+    }
+
+    global.ComeToLive = { onEnter, flushSave, selectFolder, createFolder, renameFolder, deleteFolder, createDoc, openDoc, saveCurrentDoc, deleteDoc, scheduleAutoSave, execCmd, undo, redo, applyGlossaryKeywords, openBgPicker, insertLink, insertImage, exportCurrent, triggerImportFile, handleImportFile, toggleSidebar };
 })(window);

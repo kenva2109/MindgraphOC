@@ -42,19 +42,23 @@
     }
 
     async function exportFullWebBackup() {
-        const [homeConfig, userProfile, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
+        const [homeConfig, userProfile, globalAbbr, legacyKeywords, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
             MindGraphDB.getSetting('homeConfig', MigrationEngine.DEFAULT_HOME_CONFIG),
             MindGraphDB.getSetting('userProfile', MigrationEngine.DEFAULT_USER_PROFILE),
+            MindGraphDB.getSetting('globalAbbr', []),
+            MindGraphDB.getSetting('legacyKeywords', []),
             MindGraphDB.getAllOUs(), MindGraphDB.getAllFolders(), MindGraphDB.getAllGraphs(),
             MindGraphDB.getAllMindflowItems(), MindGraphDB.getAllMindflowThemes(),
             MindGraphDB.getAllCtlFolders(), MindGraphDB.getAllCtlDocs(), MindGraphDB.getAllLorenetRecords()
         ]);
-        const payload = { homeConfig: MigrationEngine.normalizeHomeConfig(homeConfig), userProfile, ous, mindgraph: { folders, graphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
+        const payload = { homeConfig: MigrationEngine.normalizeHomeConfig(homeConfig), userProfile, globalAbbr, legacyKeywords, ous, mindgraph: { folders, graphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
         return await buildAndDownloadZip('full-web', true, payload, MigrationEngine.extractMediaIdsDeep(payload), 'MindHub_FullBackup', { ous: ous.length, graphs: graphs.length, mindflowItems: mindflowItems.length, ctlDocs: ctlDocs.length, lorenetRecords: lorenetRecords.length });
     }
 
     async function buildCoreAllBackupBlob() {
-        const [ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
+        const [globalAbbr, legacyKeywords, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
+            MindGraphDB.getSetting('globalAbbr', []),
+            MindGraphDB.getSetting('legacyKeywords', []),
             MindGraphDB.getAllOUs(), MindGraphDB.getAllFolders(), MindGraphDB.getAllGraphs(),
             MindGraphDB.getAllMindflowItems(), MindGraphDB.getAllMindflowThemes(),
             MindGraphDB.getAllCtlFolders(), MindGraphDB.getAllCtlDocs(), MindGraphDB.getAllLorenetRecords()
@@ -62,7 +66,7 @@
         const coreOUs = ous.map((o, i) => MigrationEngine.stripOUToCore(o, i));
         const coreFolders = folders.map((f, i) => MigrationEngine.stripFolderToCore(f, i));
         const coreGraphs = graphs.map((g, i) => MigrationEngine.stripGraphToCore(g, i));
-        const payload = { ous: coreOUs, mindgraph: { folders: coreFolders, graphs: coreGraphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
+        const payload = { globalAbbr, legacyKeywords, ous: coreOUs, mindgraph: { folders: coreFolders, graphs: coreGraphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
         return await buildZipBlob('core-all', false, payload, MigrationEngine.extractMediaIdsDeep(payload), { ous: coreOUs.length, graphs: coreGraphs.length, mindflowItems: mindflowItems.length, ctlDocs: ctlDocs.length, lorenetRecords: lorenetRecords.length });
     }
 
@@ -90,7 +94,7 @@
         const coreFolders = folders.map((f, i) => MigrationEngine.stripFolderToCore(f, i));
         const coreGraphs = graphs.map((g, i) => MigrationEngine.stripGraphToCore(g, i));
         const payload = { folders: coreFolders, graphs: coreGraphs };
-        if (includeGlossary && ou?.glossary) payload.glossary = MigrationEngine.normalizeGlossary(ou.glossary);
+        if (includeGlossary) payload.glossary = { abbr: await MindGraphDB.getSetting('globalAbbr', []), kw: [] };
         return await buildAndDownloadZip('core-mindgraph', false, payload, MigrationEngine.extractMediaIdsDeep(coreGraphs), `Mindgraph_${safeSlug(ou?.name)}_Core`, { folders: coreFolders.length, graphs: coreGraphs.length });
     }
 

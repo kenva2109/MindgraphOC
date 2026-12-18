@@ -68,6 +68,7 @@
         userProfile = Object.assign(MigrationEngine.deepClone(MigrationEngine.DEFAULT_USER_PROFILE), savedUser || {});
         ousList = loadedOUs.map((o, i) => MigrationEngine.normalizeOU(o, i));
         renderAuthButton();
+        if (typeof global.applyGlobalWorkspaceTheme === 'function') global.applyGlobalWorkspaceTheme(homeConfig.globalBgColor || '#f8fafc');
         await renderHome();
     }
 
@@ -199,15 +200,13 @@
         if (scope === 'home') {
             homeEditMode = (forceState !== null) ? Boolean(forceState) : !homeEditMode;
             document.getElementById('home-view').classList.toggle('home-edit-mode', homeEditMode);
-            const btn = document.getElementById('btn-home-edit-toggle');
-            btn.classList.toggle('edit-active', homeEditMode);
-            btn.innerText = homeEditMode ? '✅ Xong chỉnh sửa' : '✏️ Chỉnh sửa Trang chủ';
+            const btn = document.getElementById('btn-home-edit-done');
+            if (btn) btn.style.display = homeEditMode ? 'inline-block' : 'none';
         } else {
             ouEditMode = (forceState !== null) ? Boolean(forceState) : !ouEditMode;
             document.getElementById('ou-hub-view').classList.toggle('home-edit-mode', ouEditMode);
-            const btn = document.getElementById('btn-ou-edit-toggle');
-            btn.classList.toggle('edit-active', ouEditMode);
-            btn.innerText = ouEditMode ? '✅ Xong chỉnh sửa' : '✏️ Chỉnh sửa Giao diện OU';
+            const btn = document.getElementById('btn-ou-edit-done');
+            if (btn) btn.style.display = ouEditMode ? 'inline-block' : 'none';
         }
     }
 
@@ -478,8 +477,49 @@
         document.getElementById('home-note-modal').style.display = 'none'; global.showToast('Đã lưu ô ghi chú!');
     }
 
+    
+    function getGlobalBgColor() {
+        return homeConfig.globalBgColor || '#f8fafc';
+    }
+
+    function openGlobalBgModal() {
+        const cur = getGlobalBgColor();
+        document.getElementById('global-bg-color-input').value = cur;
+        document.getElementById('global-bg-hex-label').innerText = cur.toUpperCase();
+        document.getElementById('global-bg-modal').style.display = 'flex';
+    }
+
+    function previewGlobalBgColor(val) {
+        document.getElementById('global-bg-hex-label').innerText = (val || '#f8fafc').toUpperCase();
+        if (typeof global.applyGlobalWorkspaceTheme === 'function') {
+            global.applyGlobalWorkspaceTheme(val);
+        }
+    }
+
+    function cancelGlobalBgModal() {
+        if (typeof global.applyGlobalWorkspaceTheme === 'function') {
+            global.applyGlobalWorkspaceTheme(getGlobalBgColor());
+        }
+        document.getElementById('global-bg-modal').style.display = 'none';
+    }
+
+    async function saveGlobalBgModal(alsoApplyHome = false) {
+        const val = document.getElementById('global-bg-color-input').value || '#f8fafc';
+        homeConfig.globalBgColor = val;
+        if (alsoApplyHome) {
+            homeConfig.bgColor = val;
+        }
+        await MindGraphDB.setSetting('homeConfig', homeConfig);
+        if (typeof global.applyGlobalWorkspaceTheme === 'function') {
+            global.applyGlobalWorkspaceTheme(val);
+        }
+        if (alsoApplyHome) await renderHome();
+        document.getElementById('global-bg-modal').style.display = 'none';
+        global.showToast('Đã cập nhật Màu nền chung cho toàn web!');
+    }
+
     global.HomePortal = {
-        load, reloadOUs, renderHome, renderOUHub, openAuthModal, saveAuthDemo, logoutAuthDemo,
+        load, reloadOUs, renderHome, getGlobalBgColor, openGlobalBgModal, previewGlobalBgColor, cancelGlobalBgModal, saveGlobalBgModal, renderOUHub, openAuthModal, saveAuthDemo, logoutAuthDemo,
         toggleEditMode, onOUClick, onOUModuleClick, onNoteClick, openOUModal, pickOUIcon, resetOUIcon, saveOUModal, deleteEditingOU,
         openMoreOUsModal, renderMoreOUsList, openOUFromMore, togglePinOU,
         openBgModal, previewBg, pickBgImage, clearBgImage, cancelBgModal, saveBgModal,

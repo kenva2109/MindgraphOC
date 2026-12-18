@@ -195,13 +195,17 @@
             await txDone(tx);
         },
 
-        async replaceFullWeb({ homeConfig, userProfile, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
+        async replaceFullWeb({ homeConfig, userProfile, globalAbbr, legacyKeywords, globalGlossary, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
             const db = await openDB();
             const stores = ['settings', 'ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records', 'media'];
             const tx = db.transaction(stores, 'readwrite');
             stores.forEach((s) => tx.objectStore(s).clear());
             if (homeConfig) tx.objectStore('settings').put({ key: 'homeConfig', value: homeConfig });
             if (userProfile) tx.objectStore('settings').put({ key: 'userProfile', value: userProfile });
+            if (Array.isArray(globalAbbr)) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalAbbr });
+            else if (globalGlossary?.abbr) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalGlossary.abbr });
+            if (Array.isArray(legacyKeywords)) tx.objectStore('settings').put({ key: 'legacyKeywords', value: legacyKeywords });
+            else if (globalGlossary?.kw?.length) tx.objectStore('settings').put({ key: 'legacyKeywords', value: globalGlossary.kw });
             (ous || []).forEach((o, i) => { if (o.order === undefined) o.order = i; tx.objectStore('ous').put(o); });
             (folders || []).forEach((f, i) => { if (f.order === undefined) f.order = i; tx.objectStore('folders').put(f); });
             (graphs || []).forEach((g, i) => { if (g.order === undefined) g.order = i; tx.objectStore('graphs').put(g); });
@@ -214,7 +218,7 @@
             await txDone(tx);
         },
 
-        async replaceCoreAllOUs({ coreOUs, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
+        async replaceCoreAllOUs({ coreOUs, globalAbbr, legacyKeywords, globalGlossary, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
             const existingOUs = await this.getAllOUs();
             const existingFolders = await this.getAllFolders();
             const existingGraphs = await this.getAllGraphs();
@@ -223,9 +227,13 @@
             const graphUiMap = new Map(existingGraphs.map((g) => [g.id, { thumb: g.thumb || '' }]));
 
             const db = await openDB();
-            const stores = ['ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records', 'media'];
+            const stores = ['settings', 'ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records', 'media'];
             const tx = db.transaction(stores, 'readwrite');
             ['ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records'].forEach((s) => tx.objectStore(s).clear());
+            if (Array.isArray(globalAbbr)) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalAbbr });
+            else if (globalGlossary?.abbr) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalGlossary.abbr });
+            if (Array.isArray(legacyKeywords)) tx.objectStore('settings').put({ key: 'legacyKeywords', value: legacyKeywords });
+            else if (globalGlossary?.kw?.length) tx.objectStore('settings').put({ key: 'legacyKeywords', value: globalGlossary.kw });
 
             (coreOUs || []).forEach((co, idx) => {
                 const prev = ouMap.get(co.id);
@@ -262,7 +270,7 @@
             const ouRec = await this.getOU(ouId);
 
             const db = await openDB();
-            const tx = db.transaction(['folders', 'graphs', 'ous', 'media'], 'readwrite');
+            const tx = db.transaction(['folders', 'graphs', 'ous', 'settings', 'media'], 'readwrite');
             await deleteByIndexInTx(tx.objectStore('folders'), 'ouId', ouId);
             await deleteByIndexInTx(tx.objectStore('graphs'), 'ouId', ouId);
 
@@ -274,7 +282,8 @@
                 const ui = preserveLocalUI ? (graphUiMap.get(g.id) || { thumb: '' }) : { thumb: g.thumb || '' };
                 tx.objectStore('graphs').put({ id: g.id, ouId, folderId: g.folderId, name: g.name || 'Không tên', order: g.order ?? idx, updatedAt: g.updatedAt || Date.now(), nodes: g.nodes || {}, edges: g.edges || [], subgraphs: g.subgraphs || {}, ...ui });
             });
-            if (ouRec && glossary) { ouRec.glossary = glossary; ouRec.updatedAt = Date.now(); tx.objectStore('ous').put(ouRec); }
+            if (glossary?.abbr) { tx.objectStore('settings').put({ key: 'globalAbbr', value: glossary.abbr }); }
+            if (glossary?.kw?.length) { tx.objectStore('settings').put({ key: 'legacyKeywords', value: glossary.kw }); }
             (mediaItems || []).forEach((m) => tx.objectStore('media').put({ id: m.id, blob: m.blob, name: m.name || '', mimeType: m.mimeType || m.blob.type || 'application/octet-stream', size: m.blob.size || 0, createdAt: m.createdAt || Date.now() }));
             await txDone(tx);
         },
@@ -295,7 +304,7 @@
                 tx.objectStore('mindflow_themes').put(copy);
             });
             if (!hasHlTheme) {
-                tx.objectStore('mindflow_themes').put({ id: targetHlId, ouId, name: 'Highlight', isSystemHighlight: true, coreTitle: 'Highlight — Core', coreContent: '', createdAt: Date.now(), updatedAt: Date.now() });
+                tx.objectStore('mindflow_themes').put({ id: targetHlId, ouId, name: 'Highlight', isSystemHighlight: true, aliases: [], coreTitle: 'Highlight — Core', coreComponents: [], coreContent: '', createdAt: Date.now(), updatedAt: Date.now() });
             }
             (items || []).forEach((it) => {
                 const copy = Object.assign({}, it, { ouId });

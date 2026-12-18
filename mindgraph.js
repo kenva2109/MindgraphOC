@@ -88,7 +88,7 @@ async function saveAppSettings() {
     }
 }
 
-async function saveAppGlossary() {
+async function saveAppGlossary() { return;
     if (!activeMgOuId) return;
     const ou = await MindGraphDB.getOU(activeMgOuId);
     if (ou) {
@@ -115,14 +115,42 @@ function changeWebTitle() {
     openModalPrompt('Đổi tên không gian Mindgraph:', appSettings.title || 'Mindgraph', async (val) => {
         appSettings.title = (val || '').trim() || 'Mindgraph';
         await saveAppSettings();
-        await applyThemeSettings();
+        if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(ouId);
+    await applyThemeSettings();
     });
 }
 
 async function changeThemeColor(color) {
+    appSettings.useGlobalBg = false;
     appSettings.themeColor = color;
     await saveAppSettings();
+    if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(ouId);
     await applyThemeSettings();
+}
+
+function openMindgraphBgPicker() {
+    window.openWorkspaceBgModal({
+        title: '🎨 Màu nền riêng cho Mindgraph',
+        useGlobal: appSettings.useGlobalBg !== false,
+        color: appSettings.themeColor || (window.HomePortal ? HomePortal.getGlobalBgColor() : '#ffffff'),
+        onSave: async (useGlobal, color) => {
+            appSettings.useGlobalBg = useGlobal;
+            if (!useGlobal) appSettings.themeColor = color;
+            await saveAppSettings();
+            if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(ouId);
+    await applyThemeSettings();
+            showToast(useGlobal ? 'Mindgraph đã dùng lại Màu nền chung!' : 'Đã đổi màu nền Mindgraph!');
+        }
+    });
+}
+
+async function mindgraphBack() {
+    const inWorkspace = document.getElementById('workspace-view').style.display === 'flex';
+    if (inWorkspace) {
+        await backToDashboard();
+    } else {
+        await navigateTo('ou-hub');
+    }
 }
 
 async function applyThemeSettings() {
@@ -131,23 +159,18 @@ async function applyThemeSettings() {
     const avatarUrl = await resolveMediaUrl(appSettings.avatar);
     document.getElementById('web-avatar').src = avatarUrl || DEFAULT_AVATAR;
 
-    const tc = appSettings.themeColor || '#ffffff';
-    document.documentElement.style.setProperty('--panel', tc);
-    document.getElementById('theme-color-input').value = tc;
-
-    const r = parseInt(tc.substring(1, 3), 16);
-    const g = parseInt(tc.substring(3, 5), 16);
-    const b = parseInt(tc.substring(5, 7), 16);
-    if (0.2126 * r + 0.7152 * g + 0.0722 * b < 128) {
-        document.documentElement.style.setProperty('--text', '#f1f5f9');
-        document.documentElement.style.setProperty('--bg', addLight(tc, 15));
-        document.documentElement.style.setProperty('--border', 'rgba(255, 255, 255, 0.35)');
-        document.documentElement.style.setProperty('--overlay-panel', 'rgba(0, 0, 0, 0.85)');
-    } else {
-        document.documentElement.style.setProperty('--text', '#1e293b');
-        document.documentElement.style.setProperty('--bg', addLight(tc, -10));
-        document.documentElement.style.setProperty('--border', 'rgba(0, 0, 0, 0.25)');
-        document.documentElement.style.setProperty('--overlay-panel', 'rgba(255, 255, 255, 0.85)');
+    const mgView = document.getElementById('mindgraph-view');
+    const useGlobal = appSettings.useGlobalBg !== false;
+    const baseColor = useGlobal
+        ? (window.HomePortal ? HomePortal.getGlobalBgColor() : '#f8fafc')
+        : (appSettings.themeColor || '#ffffff');
+    const tokens = window.computeSurfacePalette(baseColor);
+    if (mgView) {
+        mgView.style.setProperty('--panel', tokens.panel);
+        mgView.style.setProperty('--bg', tokens.bg);
+        mgView.style.setProperty('--text', tokens.text);
+        mgView.style.setProperty('--border', tokens.border);
+        mgView.style.setProperty('--overlay-panel', tokens.overlayPanel);
     }
 
     const [bannerUrl, mainBgUrl, folderBgUrl, graphBgUrl, editorBgUrl] = await Promise.all([
@@ -290,6 +313,7 @@ async function applyImageReference(targetType, itemId, refValue) {
             if (meta) { meta.thumb = refValue; meta.updatedAt = full.updatedAt; }
         }
     }
+    if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(ouId);
     await applyThemeSettings();
     await renderFolders();
     if (currentFolderId) await selectFolder(currentFolderId);
@@ -407,219 +431,53 @@ async function applyCrop() {
 }
 
 /* ==============================================
-   4. TỪ ĐIỂN VIẾT TẮT & TỪ KHÓA (GLOSSARY)
+   4. KẾT NỐI TỪ ĐIỂN DÙNG CHUNG & HIỆU NĂNG GÕ CHỮ
    ============================================== */
-function escapeRegExp(string) {
-    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+let rteSyncTimer = null;
 
-function smartCaseReplace(typedKey, originalKey, originalVal) {
-    if (typedKey === originalKey.toUpperCase()) return originalVal.toUpperCase();
-    if (typedKey === originalKey.charAt(0).toUpperCase() + originalKey.slice(1).toLowerCase()) {
-        if (originalVal !== originalVal.toLowerCase()) return originalVal;
-        return originalVal.charAt(0).toUpperCase() + originalVal.slice(1);
-    }
-    return originalVal;
-}
-
-function handleInputAbbreviation(e) {
-    const input = e.target;
-    const isTrigger = (e.data && /[\s\u00A0.,;!?\n]/.test(e.data));
-    if (!isTrigger) return;
-    const text = input.value;
-    const cursor = input.selectionStart;
-    const textBefore = text.slice(0, cursor);
-    for (const item of appGlossary.abbr) {
-        if (!item.key) continue;
-        const safeKey = escapeRegExp(item.key);
-        const regex = new RegExp(`(^|[\\s\\u00A0.,;!?()>-])(${safeKey})([\\s\\u00A0.,;!?\\n])$`, 'i');
-        const match = textBefore.match(regex);
-        if (match) {
-            const typedKey = match[2];
-            const newVal = smartCaseReplace(typedKey, item.key, item.val);
-            const newTextBefore = textBefore.replace(regex, `$1${newVal}$3`);
-            input.value = newTextBefore + text.slice(cursor);
-            const newOffset = cursor + (newVal.length - typedKey.length);
-            input.setSelectionRange(newOffset, newOffset);
-            break;
-        }
+function flushActiveNodeEditorToMemory() {
+    if (rteSyncTimer) { clearTimeout(rteSyncTimer); rteSyncTimer = null; }
+    if (activeNodeId && workingGraph.nodes[activeNodeId]) {
+        const ed = document.getElementById('rte-content');
+        if (ed) workingGraph.nodes[activeNodeId].content = serializeEditorHTML(ed.innerHTML);
     }
 }
 
-function syncGlossaryInputs() {
-    const extract = (type) => {
-        const items = [];
-        document.querySelectorAll(`#list-${type} .gl-item`).forEach((el) => {
-            items.push({
-                key: el.querySelector('.gl-key').value,
-                val: el.querySelector('.gl-val').value
-            });
-        });
-        return items;
-    };
-    appGlossary.abbr = extract('abbr');
-    appGlossary.kw = extract('kw');
+function handleInputAbbreviation() {
+    // Đã chuyển sang Abbreviations (IME-safe O(1)) lắng nghe toàn web — giữ hàm rỗng cho tương thích
 }
 
-function openGlossary(targetKey = null) {
-    document.getElementById('glossary-modal').style.display = 'flex';
-    renderGlossaryLists();
-    if (targetKey) {
-        switchGlTab('kw');
-        setTimeout(() => {
-            const inputs = document.querySelectorAll('#list-kw .gl-key');
-            for (const i of inputs) {
-                if (i.value === targetKey) {
-                    i.focus();
-                    i.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    break;
-                }
-            }
-        }, 100);
-    }
-}
-
-function closeGlossary() { document.getElementById('glossary-modal').style.display = 'none'; }
-
-function switchGlTab(tabId) {
-    document.querySelectorAll('.gl-tab').forEach((el) => el.classList.remove('active'));
-    document.querySelectorAll('.gl-content').forEach((el) => el.classList.remove('active'));
-    document.getElementById('tab-' + tabId).classList.add('active');
-    document.getElementById('content-' + tabId).classList.add('active');
-}
-
-function renderGlossaryLists() {
-    const buildList = (type, data) => {
-        const list = document.getElementById('list-' + type);
-        list.innerHTML = data.map((item, idx) => `
-            <div class="gl-item" data-idx="${idx}">
-                <input type="text" class="gl-key" value="${escapeHtml(item.key)}" placeholder="Mã">
-                ${type === 'abbr'
-                    ? `<input type="text" class="gl-val" value="${escapeHtml(item.val)}" placeholder="Từ đầy đủ">`
-                    : `<textarea class="gl-val" placeholder="Nội dung ghi chú" rows="2">${escapeHtml(item.val)}</textarea>`}
-                <button class="btn-danger" onclick="removeGlItem('${type}', ${idx})" style="padding:4px 8px;">Xóa</button>
-            </div>
-        `).join('');
-    };
-    buildList('abbr', appGlossary.abbr);
-    buildList('kw', appGlossary.kw);
-}
-
-function addGlItem(type) {
-    syncGlossaryInputs();
-    appGlossary[type].push({ key: '', val: '' });
-    renderGlossaryLists();
-}
-
-function removeGlItem(type, idx) {
-    syncGlossaryInputs();
-    appGlossary[type].splice(idx, 1);
-    renderGlossaryLists();
-}
-
-async function saveGlossary() {
-    syncGlossaryInputs();
-    appGlossary.abbr = appGlossary.abbr.filter((i) => i.key.trim() !== '');
-    appGlossary.kw = appGlossary.kw.filter((i) => i.key.trim() !== '');
-    await saveAppGlossary();
-    closeGlossary();
-    showToast('Đã lưu dữ liệu từ điển!');
-}
-
-function handleEditorInput(e) {
-    saveActiveNodeContent();
-    const isTrigger = (e.data && /[\s\u00A0.,;!?\n]/.test(e.data))
-        || e.inputType === 'insertParagraph'
-        || e.inputType === 'insertLineBreak';
-    if (isTrigger) {
-        const sel = window.getSelection();
-        if (!sel.rangeCount) return;
-        const range = sel.getRangeAt(0);
-        const node = range.startContainer;
-        if (node.nodeType === Node.TEXT_NODE) {
-            const offset = range.startOffset;
-            const text = node.textContent;
-            const textBefore = text.slice(0, offset);
-            for (const item of appGlossary.abbr) {
-                if (!item.key) continue;
-                const safeKey = escapeRegExp(item.key);
-                const regex = new RegExp(`(^|[\\s\\u00A0.,;!?()>-])(${safeKey})([\\s\\u00A0.,;!?\\n])$`, 'i');
-                const match = textBefore.match(regex);
-                if (match) {
-                    initUndoForText();
-                    const typedKey = match[2];
-                    const newVal = smartCaseReplace(typedKey, item.key, item.val);
-                    const newTextBefore = textBefore.replace(regex, `$1${newVal}$3`);
-                    node.textContent = newTextBefore + text.slice(offset);
-                    const newOffset = offset + (newVal.length - typedKey.length);
-                    range.setStart(node, newOffset);
-                    range.setEnd(node, newOffset);
-                    sel.removeAllRanges();
-                    sel.addRange(range);
-                    saveActiveNodeContent();
-                    commitUndoForText();
-                    break;
-                }
-            }
-        }
-    }
+function handleEditorInput() {
+    // KHÔNG parse innerHTML hay chạy RegEx đồng bộ trên từng phím gõ!
+    if (!activeNodeId) return;
+    if (!isGraphDirty) setSaveStatus(true);
+    if (rteSyncTimer) clearTimeout(rteSyncTimer);
+    rteSyncTimer = setTimeout(() => {
+        flushActiveNodeEditorToMemory();
+        scheduleGraphAutoSave();
+    }, 500);
 }
 
 function handleEditorBlur() {
+    flushActiveNodeEditorToMemory();
     commitUndoForText();
-    formatEditorContent();
+    formatEditorContent(true);
 }
 
-function formatEditorContent() {
-    if (!activeNodeId) return;
-    initUndoForText();
+async function formatEditorContent(silent = false) {
+    if (!activeNodeId || !window.ThemeDictionary) return;
+    if (window.Abbreviations && Abbreviations.isComposing()) return;
     const editor = document.getElementById('rte-content');
-    let html = editor.innerHTML;
-    let changed = false;
-
-    if (html.includes('kw-hl')) {
-        html = html.replace(/<span class="kw-hl"[^>]*>(.*?)<\/span>/g, '$1');
-        changed = true;
-    }
-
-    const escapes = [];
-    const escapeRegex = /(?![^<]*>)\/([^/<>]+)\//g;
-    html = html.replace(escapeRegex, (match, p1) => {
-        escapes.push(p1);
-        return `%%ESC${escapes.length - 1}%%`;
-    });
-    if (escapes.length > 0) changed = true;
-
-    appGlossary.abbr.forEach((item) => {
-        if (!item.key) return;
-        const safeKey = escapeRegExp(item.key);
-        const regex = new RegExp(`(?![^<]*>)(^|[\\s\\u00A0.,;!?()>-])(${safeKey})(?=[\\s\\u00A0.,;!?()<]|$)`, 'gi');
-        html = html.replace(regex, (match, p1, p2) => {
-            changed = true;
-            return p1 + smartCaseReplace(p2, item.key, item.val);
-        });
-    });
-
-    appGlossary.kw.forEach((item) => {
-        if (!item.key) return;
-        const safeKey = escapeRegExp(item.key);
-        const regex = new RegExp(`(?![^<]*>)(^|[\\s\\u00A0.,;!?()>-])(${safeKey})(?=[\\s\\u00A0.,;!?()<]|$)`, 'gi');
-        html = html.replace(regex, (match, p1, p2) => {
-            changed = true;
-            return `${p1}<span class="kw-hl" title="${escapeHtml(item.val)}" onclick="openGlossary('${escapeHtml(item.key)}')">${p2}</span>`;
-        });
-    });
-
-    if (escapes.length > 0) {
-        escapes.forEach((text, i) => {
-            html = html.replace(`%%ESC${i}%%`, `<span class="escaped-text">${text}</span>`);
-        });
-    }
-
+    if (!editor) return;
+    initUndoForText();
+    const changed = await ThemeDictionary.applyToRichEditor(editor);
     if (changed) {
-        editor.innerHTML = html;
-        saveActiveNodeContent();
+        flushActiveNodeEditorToMemory();
         commitUndoForText();
+        scheduleGraphAutoSave();
+        if (!silent) showToast('Đã áp dụng Từ điển Theme!');
+    } else if (!silent) {
+        showToast('Không có từ khóa Theme nào khớp trong nội dung này.');
     }
 }
 
@@ -1485,6 +1343,7 @@ async function openGraphFile(fileId) {
 
     document.getElementById('dashboard-view').style.display = 'none';
     document.getElementById('workspace-view').style.display = 'flex';
+    const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'inline-flex';
     document.getElementById('editor-empty').style.display = 'block';
     document.getElementById('editor-active').style.display = 'none';
     renderGraphCanvas();
@@ -1498,6 +1357,7 @@ async function backToDashboard() {
     workingGraphMeta = null;
     document.getElementById('workspace-view').style.display = 'none';
     document.getElementById('dashboard-view').style.display = 'flex';
+    const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'none';
     toggleFolderPanel(true);
     await renderFiles();
 }
@@ -1587,8 +1447,10 @@ function renderGraphCanvas() {
                 el.appendChild(bDiv);
             }
         }
+        el.dataset.nodeId = node.id;
         const span = document.createElement('span');
-        span.innerText = node.title || '';
+        span.className = 'mg-node-title';
+        span.textContent = node.title || '';
         el.appendChild(span);
         el.style.touchAction = 'none';
         el.onpointerdown = (e) => startDragNode(e, node.id);
@@ -1852,17 +1714,18 @@ async function selectNodeForEdit(id) {
 
 function updateActiveNodeTitle() {
     if (activeNodeId && workingGraph.nodes[activeNodeId]) {
-        workingGraph.nodes[activeNodeId].title = document.getElementById('node-title-input').value;
-        renderGraphCanvas();
+        const val = document.getElementById('node-title-input').value;
+        workingGraph.nodes[activeNodeId].title = val;
+        // Cập nhật trực tiếp 1 node DOM (O(1)) thay vì render lại toàn bộ đồ thị & SVG mỗi phím gõ!
+        const nodeEl = document.querySelector(`#nodes-layer .graph-node[data-node-id="${activeNodeId}"] .mg-node-title`);
+        if (nodeEl) nodeEl.textContent = val;
         scheduleGraphAutoSave();
     }
 }
 
 function saveActiveNodeContent() {
-    if (activeNodeId && workingGraph.nodes[activeNodeId]) {
-        workingGraph.nodes[activeNodeId].content = serializeEditorHTML(document.getElementById('rte-content').innerHTML);
-        scheduleGraphAutoSave();
-    }
+    flushActiveNodeEditorToMemory();
+    scheduleGraphAutoSave();
 }
 
 function execCmd(cmd, val = null) {
@@ -2043,6 +1906,7 @@ function removeEdge(eId) {
 }
 
 async function saveCurrentGraph(silent = false) {
+    flushActiveNodeEditorToMemory();
     if (!currentFileId || !workingGraphMeta) return;
     if (autoSaveTimer) { clearTimeout(autoSaveTimer); autoSaveTimer = null; }
     const now = Date.now();
@@ -2146,6 +2010,7 @@ async function loadMindgraphForOU(ouId) {
 
     document.getElementById('workspace-view').style.display = 'none';
     document.getElementById('dashboard-view').style.display = 'flex';
+    const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'none';
     toggleFolderPanel(true);
 
     const ou = await MindGraphDB.getOU(ouId); if (!ou) return;
@@ -2157,6 +2022,7 @@ async function loadMindgraphForOU(ouId) {
     const allGraphs = await MindGraphDB.getGraphsByOU(ouId);
     filesList = allGraphs.map((g) => ({ id: g.id, ouId: g.ouId || ouId, folderId: g.folderId, name: g.name, thumb: g.thumb || '', order: g.order ?? 0, updatedAt: g.updatedAt || 0, nodeCount: Object.keys(g.nodes || {}).length }));
 
+    if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(ouId);
     await applyThemeSettings();
     document.getElementById('folder-sort').value = appSettings.folderSort;
     document.getElementById('folder-size').value = appSettings.folderSize;
@@ -2166,5 +2032,6 @@ async function loadMindgraphForOU(ouId) {
     currentFolderId = foldersList.length > 0 ? foldersList[0].id : null;
     await renderFolders(); await selectFolder(currentFolderId); await checkClipboard();
 }
+document.getElementById('node-title-input')?.addEventListener('glossary-expanded', () => updateActiveNodeTitle());
 window.loadMindgraphForOU = loadMindgraphForOU;
 window.addEventListener('beforeunload', (e) => { if (isGraphDirty) { e.preventDefault(); e.returnValue = ''; } });

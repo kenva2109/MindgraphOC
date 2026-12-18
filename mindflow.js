@@ -9,6 +9,7 @@
     let activeThemeId = null, themeFilter = { year: '', month: '', day: '' }, themeDisplayLimit = 100;
     let themePendingAttachments = [], themePendingLinks = [];
     let themeFlowCollapsed = false, themeCoreCollapsed = false, themeCoreDirty = false, themeCoreSaveTimer = null, coreSavedRange = null;
+    let expandedComponentIds = new Set(), activeCoreCompId = null;
 
     let ctxMsgId = null, ctxSource = 'flow', longPressTimer = null, touchStartX = 0, touchStartY = 0;
     let editingMsgId = null, addThemeMsgId = null, editingLandingNoteIdx = null;
@@ -42,7 +43,7 @@
         let hl = mfThemes.find((t) => t.isSystemHighlight || t.id === hlId);
         if (!hl) {
             const now = Date.now();
-            hl = { id: hlId, ouId: activeOuId, name: 'Highlight', isSystemHighlight: true, coreTitle: 'Highlight — Core', coreContent: '', createdAt: now, updatedAt: now };
+            hl = { id: hlId, ouId: activeOuId, name: 'Highlight', isSystemHighlight: true, aliases: [], coreTitle: 'Highlight — Core', coreComponents: [], coreContent: '', createdAt: now, updatedAt: now };
             await MindGraphDB.putMindflowTheme(hl); mfThemes.unshift(hl);
         }
         return hl;
@@ -60,6 +61,15 @@
         mfUI = MigrationEngine.normalizeMindflowUI(ou.mindflowUI);
         mfItems = await MindGraphDB.getMindflowItemsByOU(ouId);
         mfThemes = await MindGraphDB.getMindflowThemesByOU(ouId);
+        for (const th of mfThemes) {
+            const hadLegacy = !Array.isArray(th.coreComponents) && MigrationEngine.hasMeaningfulHtml(th.coreContent);
+            th.coreComponents = MigrationEngine.normalizeCoreComponents(th);
+            th.aliases = MigrationEngine.normalizeThemeAliases(th.aliases);
+            if (hadLegacy) {
+                th.coreContent = '';
+                await MindGraphDB.putMindflowTheme(th);
+            }
+        }
         await ensureHighlightTheme();
         mfThemes.sort((a, b) => (a.isSystemHighlight ? -1 : b.isSystemHighlight ? 1 : (a.createdAt || 0) - (b.createdAt || 0)));
         activeThemeId = mfThemes[0]?.id || null;
@@ -74,9 +84,10 @@
         document.getElementById('mf-landing-view').style.display = sub === 'landing' ? 'flex' : 'none';
         document.getElementById('mf-flow-view').style.display = sub === 'flow' ? 'flex' : 'none';
         document.getElementById('mf-theme-view').style.display = sub === 'theme' ? 'flex' : 'none';
-        document.getElementById('mf-tab-landing').classList.toggle('btn-primary', sub === 'landing');
-        document.getElementById('mf-tab-flow').classList.toggle('btn-primary', sub === 'flow');
-        document.getElementById('mf-tab-theme').classList.toggle('btn-primary', sub === 'theme');
+        const subTitle = document.getElementById('mf-header-title');
+        if (subTitle) subTitle.innerText = sub === 'landing' ? '🌊 Mindflow' : (sub === 'flow' ? '💬 Rootflow' : '🏷 Theme');
+        const coreCtrls = document.getElementById('mf-header-core-controls');
+        if (coreCtrls) coreCtrls.style.display = sub === 'theme' ? 'inline-flex' : 'none';
 
         if (sub === 'landing') renderLanding();
         else if (sub === 'flow') { await applyPaneAppearance('flowAppearance'); populateTimeFilter('flow'); await renderFlowStream(true); renderPendingChips('flow'); }
@@ -172,9 +183,18 @@
     async function applyPaneAppearance(key, overrideCfg = null) {
         const cfg = overrideCfg || mfUI[key], ids = getAppearanceDomIds(key);
         const pane = document.getElementById(ids.pane); if (!pane) return;
-        pane.style.backgroundColor = cfg.bgColor || '#0f172a';
-        pane.style.setProperty('--mf-bubble-bg', hexToRgba(cfg.bubbleColor || '#1e293b', cfg.bubbleOpacity ?? 0.92));
-        pane.style.setProperty('--mf-text-color', cfg.textColor || '#f1f5f9');
+        const useGlobal = cfg.useGlobalBg !== false && !cfg.bgImage;
+        if (useGlobal) {
+            const gCol = window.HomePortal ? HomePortal.getGlobalBgColor() : '#f8fafc';
+            const tok = window.computeSurfacePalette(gCol);
+            pane.style.backgroundColor = tok.bg;
+            pane.style.setProperty('--mf-bubble-bg', hexToRgba(tok.panel, cfg.bubbleOpacity ?? 0.94));
+            pane.style.setProperty('--mf-text-color', tok.text);
+        } else {
+            pane.style.backgroundColor = cfg.bgColor || '#0f172a';
+            pane.style.setProperty('--mf-bubble-bg', hexToRgba(cfg.bubbleColor || '#1e293b', cfg.bubbleOpacity ?? 0.92));
+            pane.style.setProperty('--mf-text-color', cfg.textColor || '#f1f5f9');
+        }
         const bgLayer = document.getElementById(ids.bgLayer), ovLayer = document.getElementById(ids.ovLayer);
         if (bgLayer) { const url = await global.resolveMediaUrl(cfg.bgImage); bgLayer.style.backgroundImage = url ? `url('${url}')` : 'none'; }
         if (ovLayer) { ovLayer.style.backgroundColor = cfg.overlayColor || '#0f172a'; ovLayer.style.opacity = cfg.overlayOpacity ?? 0.35; }
@@ -192,7 +212,8 @@
         document.getElementById('mfa-modal-title').innerText = '🎨 ' + ({ flowAppearance: 'Giao diện Rootflow', themeFlowAppearance: 'Giao diện Theme Flow', themeCoreAppearance: 'Giao diện Core' }[key] || 'Giao diện');
         document.getElementById('mfa-bubble-label').innerText = key === 'themeCoreAppearance' ? 'Màu khung soạn thảo' : 'Màu khung tin nhắn';
         document.getElementById('mfa-bubble-op-label').innerText = key === 'themeCoreAppearance' ? 'Độ mờ khung soạn thảo' : 'Độ mờ khung tin nhắn';
-        document.getElementById('mfa-bg-color').value = cfg.bgColor || '#0f172a';
+        const gChk = document.getElementById('mfa-use-global'); if (gChk) gChk.checked = (cfg.useGlobalBg !== false && !cfg.bgImage);
+        document.getElementById('mfa-bg-color').value = (cfg.useGlobalBg !== false ? (window.HomePortal ? HomePortal.getGlobalBgColor() : '#f8fafc') : (cfg.bgColor || '#0f172a'));
         document.getElementById('mfa-ov-color').value = cfg.overlayColor || '#0f172a';
         document.getElementById('mfa-ov-opacity').value = cfg.overlayOpacity ?? 0.35;
         document.getElementById('mfa-ov-opacity-val').innerText = Math.round((cfg.overlayOpacity ?? 0.35) * 100) + '%';
@@ -203,9 +224,11 @@
         document.getElementById('mf-appearance-modal').style.display = 'flex';
     }
 
-    async function previewAppearance() {
+    async function previewAppearance(fromManualColor = false) {
+        if (fromManualColor) { const g = document.getElementById('mfa-use-global'); if (g) g.checked = false; }
         if (!activeAppearTarget) return;
         const p = {
+            useGlobalBg: Boolean(document.getElementById('mfa-use-global')?.checked && !pendingAppearBgRef),
             bgColor: document.getElementById('mfa-bg-color').value, bgImage: pendingAppearBgRef,
             overlayColor: document.getElementById('mfa-ov-color').value, overlayOpacity: parseFloat(document.getElementById('mfa-ov-opacity').value),
             bubbleColor: document.getElementById('mfa-bubble-color').value, bubbleOpacity: parseFloat(document.getElementById('mfa-bubble-opacity').value),
@@ -220,7 +243,7 @@
         const picker = document.getElementById('homeImagePicker');
         picker.onchange = async (e) => {
             const file = e.target.files[0]; picker.value = ''; if (!file) return;
-            try { pendingAppearBgRef = 'media://' + (await global.resizeAndStoreImageFile(file, 1920, false)).mediaId; await previewAppearance(); global.showToast('Đã tải ảnh nền!'); }
+            try { pendingAppearBgRef = 'media://' + (await global.resizeAndStoreImageFile(file, 1920, false)).mediaId; const g = document.getElementById('mfa-use-global'); if (g) g.checked = false; await previewAppearance(); global.showToast('Đã tải ảnh nền!'); }
             catch (err) { global.openModalAlert('Lỗi tải ảnh: ' + err.message); }
         };
         picker.click();
@@ -482,8 +505,8 @@
     }
     async function createThemeInlineAndSelect() {
         const inp = document.getElementById('mf-new-theme-inline'), name = inp.value.trim(); if (!name) return;
-        const now = Date.now(), th = { id: 'theme_' + now + '_' + Math.random().toString(36).slice(2,5), ouId: activeOuId, name, isSystemHighlight: false, coreTitle: name + ' — Core', coreContent: '', createdAt: now, updatedAt: now };
-        await MindGraphDB.putMindflowTheme(th); mfThemes.push(th);
+        const now = Date.now(), th = { id: 'theme_' + now + '_' + Math.random().toString(36).slice(2,5), ouId: activeOuId, name, isSystemHighlight: false, aliases: [], coreTitle: name + ' — Core', coreComponents: [], coreContent: '', createdAt: now, updatedAt: now };
+        await MindGraphDB.putMindflowTheme(th); mfThemes.push(th); if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
         const msg = mfItems.find((m) => m.id === addThemeMsgId);
         if (msg) { if (!Array.isArray(msg.themeIds)) msg.themeIds = []; msg.themeIds.push(th.id); await MindGraphDB.putMindflowItem(msg); }
         inp.value = ''; renderAddThemeChecklist(); await renderFlowStream(false); global.showToast(`Đã tạo Theme "${name}" & thêm tin!`);
@@ -541,38 +564,101 @@
         document.getElementById('mf-btn-delete-theme').disabled = isSys;
     }
 
+    async function openThemeDirect(themeId) {
+        activeThemeId = themeId;
+        await switchSubView('theme');
+        if (activeThemeId !== themeId) {
+            await openTheme(themeId);
+        }
+    }
+
     async function openTheme(themeId) {
         await flushSave();
-        const theme = mfThemes.find((t) => t.id === themeId) || mfThemes[0]; if (!theme) return;
-        activeThemeId = theme.id; themeFilter = { year: '', month: '', day: '' }; themeDisplayLimit = 100;
-        renderThemeSelector(); populateTimeFilter('theme'); await renderThemeFlowStream(true);
+        const theme = mfThemes.find((t) => t.id === themeId) || mfThemes[0];
+        if (!theme) return;
+        activeThemeId = theme.id;
+        themeFilter = { year: '', month: '', day: '' };
+        themeDisplayLimit = 100;
+        expandedComponentIds = new Set();
+        activeCoreCompId = null;
+
+        // Đảm bảo dữ liệu Core đã chuẩn hóa sang coreComponents
+        if (!Array.isArray(theme.coreComponents)) {
+            theme.coreComponents = MigrationEngine.normalizeCoreComponents(theme);
+            theme.coreContent = '';
+            await MindGraphDB.putMindflowTheme(theme);
+        }
+        theme.aliases = MigrationEngine.normalizeThemeAliases(theme.aliases);
+
+        renderThemeSelector();
+        populateTimeFilter('theme');
+        await renderThemeFlowStream(true);
+
         const tfInp = document.getElementById('mf-tf-compose-input');
-        if (tfInp) tfInp.placeholder = theme.isSystemHighlight ? 'Gửi tin trực tiếp vào Highlight (tự đồng bộ Rootflow)...' : `Gửi tin trực tiếp vào #${theme.name} (tự đồng bộ Rootflow)...`;
+        if (tfInp) {
+            tfInp.placeholder = theme.isSystemHighlight
+                ? 'Gửi tin trực tiếp vào Highlight (tự đồng bộ Rootflow)...'
+                : `Gửi tin trực tiếp vào #${theme.name} (tự đồng bộ Rootflow)...`;
+        }
+
         document.getElementById('mf-core-title').value = theme.coreTitle || (theme.name + ' — Core');
-        const coreEditor = document.getElementById('mf-core-editor');
-        coreEditor.innerHTML = await global.hydrateEditorHTML(theme.coreContent || '');
-        if (global.RichImageTools) global.RichImageTools.attachImageSelection(coreEditor, () => scheduleCoreAutoSave());
+        const aliasInput = document.getElementById('mf-core-aliases');
+        const aliasRow = document.getElementById('mf-core-aliases-row');
+        if (aliasRow) aliasRow.style.display = theme.isSystemHighlight ? 'none' : 'flex';
+        if (aliasInput) aliasInput.value = (theme.aliases || []).join(', ');
+
+        await renderCoreComponents();
         setCoreSaveBadge(false);
     }
 
     function createTheme() {
         global.openModalPrompt('Tên Theme mới:', '', async (name) => {
             if (!name || !name.trim()) return;
-            const now = Date.now(), th = { id: 'theme_' + now + '_' + Math.random().toString(36).slice(2,5), ouId: activeOuId, name: name.trim(), isSystemHighlight: false, coreTitle: name.trim() + ' — Core', coreContent: '', createdAt: now, updatedAt: now };
-            await MindGraphDB.putMindflowTheme(th); mfThemes.push(th); await openTheme(th.id); global.showToast(`Đã tạo Theme "${th.name}"!`);
+            const now = Date.now();
+            const th = {
+                id: 'theme_' + now + '_' + Math.random().toString(36).slice(2, 5),
+                ouId: activeOuId, name: name.trim(), aliases: [], isSystemHighlight: false,
+                coreTitle: name.trim() + ' — Core', coreComponents: [], coreContent: '',
+                createdAt: now, updatedAt: now
+            };
+            await MindGraphDB.putMindflowTheme(th);
+            mfThemes.push(th);
+            if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+            await openTheme(th.id);
+            global.showToast(`Đã tạo Theme "${th.name}"!`);
         });
     }
+
     function renameCurrentTheme() {
-        const th = mfThemes.find((t) => t.id === activeThemeId); if (!th || th.isSystemHighlight) return;
-        global.openModalPrompt('Đổi tên Theme:', th.name, async (name) => { if (!name || !name.trim()) return; th.name = name.trim(); th.updatedAt = Date.now(); await MindGraphDB.putMindflowTheme(th); renderThemeSelector(); });
+        const th = mfThemes.find((t) => t.id === activeThemeId);
+        if (!th || th.isSystemHighlight) return;
+        global.openModalPrompt('Đổi tên Theme:', th.name, async (name) => {
+            if (!name || !name.trim()) return;
+            th.name = name.trim();
+            th.updatedAt = Date.now();
+            await MindGraphDB.putMindflowTheme(th);
+            if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+            renderThemeSelector();
+            global.showToast('Đã đổi tên Theme (đồng bộ sang Từ điển)!');
+        });
     }
+
     function deleteCurrentTheme() {
-        const th = mfThemes.find((t) => t.id === activeThemeId); if (!th || th.isSystemHighlight) return;
-        global.openModalConfirm(`Xóa Theme "${th.name}" và nội dung Core của nó? (Các tin nhắn gốc bên Rootflow vẫn giữ nguyên)`, async (ok) => {
+        const th = mfThemes.find((t) => t.id === activeThemeId);
+        if (!th || th.isSystemHighlight) return;
+        global.openModalConfirm(`Xóa Theme "${th.name}" và toàn bộ Component trong Core? (Các tin nhắn gốc bên Rootflow vẫn giữ nguyên)`, async (ok) => {
             if (!ok) return;
             await MindGraphDB.deleteMindflowTheme(th.id);
-            for (const m of mfItems) { if (Array.isArray(m.themeIds) && m.themeIds.includes(th.id)) { m.themeIds = m.themeIds.filter((id) => id !== th.id); await MindGraphDB.putMindflowItem(m); } }
-            mfThemes = mfThemes.filter((t) => t.id !== th.id); await openTheme(mfThemes[0]?.id); global.showToast('Đã xóa Theme!');
+            for (const m of mfItems) {
+                if (Array.isArray(m.themeIds) && m.themeIds.includes(th.id)) {
+                    m.themeIds = m.themeIds.filter((id) => id !== th.id);
+                    await MindGraphDB.putMindflowItem(m);
+                }
+            }
+            mfThemes = mfThemes.filter((t) => t.id !== th.id);
+            if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+            await openTheme(mfThemes[0]?.id);
+            global.showToast('Đã xóa Theme!');
         });
     }
 
@@ -606,54 +692,390 @@
     }
     function toggleFilterBar(target) { document.getElementById(target === 'flow' ? 'mf-flow-filter-bar' : 'mf-tf-filter-bar')?.classList.toggle('filter-collapsed-mobile'); }
 
-    function setCoreSaveBadge(dirty) {
-        themeCoreDirty = dirty; const b = document.getElementById('mf-core-save-badge'); if (!b) return;
-        b.className = 'save-badge ' + (dirty ? 'dirty' : 'saved'); b.innerText = dirty ? '● Chưa lưu' : '✓ Đã lưu';
+    /* ==============================================
+       CORE v6: DANH SÁCH COMPONENT & DESCRIPTION
+       ============================================== */
+    function getActiveTheme() {
+        return mfThemes.find((t) => t.id === activeThemeId) || null;
     }
-    function scheduleCoreAutoSave() { if (!activeThemeId) return; setCoreSaveBadge(true); if (themeCoreSaveTimer) clearTimeout(themeCoreSaveTimer); themeCoreSaveTimer = setTimeout(() => saveThemeCore(true), 700); }
+
+    function getActiveDescriptionEditor() {
+        if (activeCoreCompId) {
+            const el = document.querySelector(`.mf-comp-desc-editor[data-comp-id="${activeCoreCompId}"]`);
+            if (el) return el;
+        }
+        return document.querySelector('.mf-comp-desc-editor');
+    }
+
+    function syncExpandedEditorsToMemory() {
+        const th = getActiveTheme();
+        if (!th || !Array.isArray(th.coreComponents)) return;
+        document.querySelectorAll('.mf-comp-desc-editor').forEach((ed) => {
+            const cid = ed.getAttribute('data-comp-id');
+            const comp = th.coreComponents.find((c) => c.id === cid);
+            if (comp) {
+                comp.description = global.serializeEditorHTML(ed.innerHTML);
+                comp.updatedAt = Date.now();
+            }
+        });
+    }
+
+    async function renderCoreComponents() {
+        const listEl = document.getElementById('mf-core-components-list');
+        const th = getActiveTheme();
+        if (!listEl || !th) return;
+        const comps = Array.isArray(th.coreComponents) ? th.coreComponents : [];
+
+        if (comps.length === 0) {
+            listEl.innerHTML = `<div class="mf-core-empty">Chưa có Component nào trong Core.<br>Nhập tóm tắt bên dưới để thêm Component đầu tiên (tự động đồng bộ sang Từ điển).</div>`;
+            return;
+        }
+
+        const hydratedDescMap = new Map();
+        for (const c of comps) {
+            if (expandedComponentIds.has(c.id)) {
+                hydratedDescMap.set(c.id, await global.hydrateEditorHTML(c.description || ''));
+            }
+        }
+
+        listEl.innerHTML = comps.map((c, idx) => {
+            const isExpanded = expandedComponentIds.has(c.id);
+            const hasDesc = MigrationEngine.hasMeaningfulHtml(c.description);
+            return `
+                <div class="mf-comp-card ${isExpanded ? 'expanded' : ''}" data-comp-id="${c.id}">
+                    <div class="mf-comp-box" onclick="Mindflow.toggleComponent('${c.id}')">
+                        <div class="mf-comp-box-main">
+                            <span class="mf-comp-chevron">${isExpanded ? '▾' : '▸'}</span>
+                            <div class="mf-comp-title-text">${global.escapeHtml(c.title || '(Chưa đặt tên Component)')}</div>
+                        </div>
+                        <div class="mf-comp-actions" onclick="event.stopPropagation()">
+                            ${hasDesc && !isExpanded ? `<span class="mf-comp-has-desc" title="Có mô tả chi tiết">📝</span>` : ''}
+                            <button onclick="Mindflow.moveComponent('${c.id}', -1)" ${idx === 0 ? 'disabled' : ''} title="Đưa lên">↑</button>
+                            <button onclick="Mindflow.moveComponent('${c.id}', 1)" ${idx === comps.length - 1 ? 'disabled' : ''} title="Đưa xuống">↓</button>
+                            <button onclick="Mindflow.editComponentTitle('${c.id}')" title="Sửa nội dung Component">✏️</button>
+                            <button class="btn-danger" onclick="Mindflow.deleteComponent('${c.id}')" title="Xóa Component">🗑</button>
+                        </div>
+                    </div>
+                    ${isExpanded ? `
+                        <div class="mf-comp-desc-wrap">
+                            <div class="mf-comp-desc-label">Description (Mô tả chi tiết)</div>
+                            <div class="mf-comp-desc-editor custom-scroll"
+                                 data-comp-id="${c.id}"
+                                 contenteditable="true"
+                                 spellcheck="false"
+                                 onfocus="Mindflow.onCoreDescFocus('${c.id}')"
+                                 oninput="Mindflow.onCoreDescInput('${c.id}')">${hydratedDescMap.get(c.id) || ''}</div>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }).join('');
+
+        // Gắn RichImageTools + paste ảnh cho các ô Description đang mở
+        listEl.querySelectorAll('.mf-comp-desc-editor').forEach((ed) => {
+            const cid = ed.getAttribute('data-comp-id');
+            if (global.RichImageTools) {
+                global.RichImageTools.attachImageSelection(ed, () => onCoreDescInput(cid));
+            }
+            if (!ed.dataset.pasteBound) {
+                ed.dataset.pasteBound = '1';
+                ed.addEventListener('paste', async (e) => {
+                    for (const item of (e.clipboardData?.items || [])) {
+                        if (item.type && item.type.startsWith('image/')) {
+                            e.preventDefault();
+                            activeCoreCompId = cid;
+                            saveCoreSelection();
+                            const file = item.getAsFile();
+                            if (!file) return;
+                            try {
+                                const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true);
+                                restoreCoreSelection();
+                                document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:80%; max-width:100%; display:block; margin:8px auto;" alt="image">`);
+                                onCoreDescInput(cid);
+                                global.showToast('Đã dán ảnh vào Description!');
+                            } catch (_) {}
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    async function toggleComponent(compId) {
+        syncExpandedEditorsToMemory();
+        if (global.RichImageTools) global.RichImageTools.deselectRichImage();
+        if (expandedComponentIds.has(compId)) {
+            expandedComponentIds.delete(compId);
+            if (activeCoreCompId === compId) activeCoreCompId = null;
+        } else {
+            expandedComponentIds.add(compId);
+            activeCoreCompId = compId;
+        }
+        await renderCoreComponents();
+    }
+
+    async function addComponentFromInput() {
+        const th = getActiveTheme();
+        if (!th) return;
+        const inp = document.getElementById('mf-core-new-comp-input');
+        const title = (inp?.value || '').trim();
+        if (!title) {
+            global.openModalPrompt('Nội dung tóm tắt Component mới:', '', async (val) => {
+                if (!val || !val.trim()) return;
+                await insertNewComponent(val.trim());
+            });
+            return;
+        }
+        inp.value = '';
+        await insertNewComponent(title);
+    }
+
+    async function insertNewComponent(title, descriptionHtml = '') {
+        const th = getActiveTheme();
+        if (!th) return;
+        syncExpandedEditorsToMemory();
+        const now = Date.now();
+        const comp = {
+            id: 'comp_' + now + '_' + Math.random().toString(36).slice(2, 5),
+            title,
+            description: descriptionHtml,
+            createdAt: now,
+            updatedAt: now
+        };
+        if (!Array.isArray(th.coreComponents)) th.coreComponents = [];
+        th.coreComponents.push(comp);
+        expandedComponentIds.add(comp.id);
+        activeCoreCompId = comp.id;
+        await saveThemeCore(true);
+        await renderCoreComponents();
+        if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+        global.showToast('Đã thêm Component (đã đồng bộ sang Từ điển)!');
+    }
+
+    function editComponentTitle(compId) {
+        const th = getActiveTheme();
+        if (!th) return;
+        const comp = (th.coreComponents || []).find((c) => c.id === compId);
+        if (!comp) return;
+        global.openModalPrompt('Sửa nội dung Component:', comp.title, async (val) => {
+            if (!val || !val.trim()) return;
+            syncExpandedEditorsToMemory();
+            comp.title = val.trim();
+            comp.updatedAt = Date.now();
+            await saveThemeCore(true);
+            await renderCoreComponents();
+            if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+        });
+    }
+
+    async function moveComponent(compId, delta) {
+        const th = getActiveTheme();
+        if (!th || !Array.isArray(th.coreComponents)) return;
+        syncExpandedEditorsToMemory();
+        const idx = th.coreComponents.findIndex((c) => c.id === compId);
+        const targetIdx = idx + delta;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= th.coreComponents.length) return;
+        const [item] = th.coreComponents.splice(idx, 1);
+        th.coreComponents.splice(targetIdx, 0, item);
+        await saveThemeCore(true);
+        await renderCoreComponents();
+        if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+    }
+
+    function deleteComponent(compId) {
+        const th = getActiveTheme();
+        if (!th) return;
+        const comp = (th.coreComponents || []).find((c) => c.id === compId);
+        if (!comp) return;
+        global.openModalConfirm(`Xóa Component "${comp.title}" và mô tả chi tiết bên trong?`, async (ok) => {
+            if (!ok) return;
+            syncExpandedEditorsToMemory();
+            th.coreComponents = th.coreComponents.filter((c) => c.id !== compId);
+            expandedComponentIds.delete(compId);
+            if (activeCoreCompId === compId) activeCoreCompId = null;
+            await saveThemeCore(true);
+            await renderCoreComponents();
+            if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+            global.showToast('Đã xóa Component!');
+        });
+    }
+
+    function onCoreDescFocus(compId) {
+        activeCoreCompId = compId;
+    }
+
+    function onCoreDescInput(compId) {
+        activeCoreCompId = compId;
+        scheduleCoreAutoSave();
+    }
+
+    function setCoreSaveBadge(dirty) {
+        themeCoreDirty = dirty;
+        const b = document.getElementById('mf-core-save-badge');
+        if (!b) return;
+        b.className = 'save-badge ' + (dirty ? 'dirty' : 'saved');
+        b.innerText = dirty ? '●' : '✓';
+    }
+
+    function scheduleCoreAutoSave() {
+        if (!activeThemeId) return;
+        if (!themeCoreDirty) setCoreSaveBadge(true);
+        if (themeCoreSaveTimer) clearTimeout(themeCoreSaveTimer);
+        themeCoreSaveTimer = setTimeout(() => saveThemeCore(true), 900);
+    }
+
     async function saveThemeCore(silent = false) {
         if (!activeThemeId) return;
         if (themeCoreSaveTimer) { clearTimeout(themeCoreSaveTimer); themeCoreSaveTimer = null; }
-        const th = mfThemes.find((t) => t.id === activeThemeId); if (!th) return;
-        th.coreTitle = document.getElementById('mf-core-title').value.trim() || (th.name + ' — Core');
-        th.coreContent = global.serializeEditorHTML(document.getElementById('mf-core-editor').innerHTML);
-        th.updatedAt = Date.now(); await MindGraphDB.putMindflowTheme(th); setCoreSaveBadge(false);
-        if (!silent) global.showToast('Đã lưu nội dung Core!');
+        const th = getActiveTheme();
+        if (!th) return;
+        syncExpandedEditorsToMemory();
+        const titleEl = document.getElementById('mf-core-title');
+        if (titleEl) th.coreTitle = titleEl.value.trim() || (th.name + ' — Core');
+        const aliasEl = document.getElementById('mf-core-aliases');
+        if (aliasEl && !th.isSystemHighlight) {
+            th.aliases = aliasEl.value.split(',').map((s) => s.trim()).filter(Boolean);
+        }
+        th.coreContent = '';
+        th.updatedAt = Date.now();
+        await MindGraphDB.putMindflowTheme(th);
+        setCoreSaveBadge(false);
+        if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+        if (!silent) global.showToast('Đã lưu Core & đồng bộ Từ điển!');
     }
-    function coreExecCmd(cmd, val = null) { document.getElementById('mf-core-editor').focus(); document.execCommand(cmd, false, val); scheduleCoreAutoSave(); }
-    function saveCoreSelection() { const sel = window.getSelection(); if (sel.rangeCount > 0) coreSavedRange = sel.getRangeAt(0); }
-    function restoreCoreSelection() { document.getElementById('mf-core-editor').focus(); if (coreSavedRange) { const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(coreSavedRange); } }
-    function coreInsertLink() { saveCoreSelection(); global.openModalPrompt('Nhập đường dẫn (URL):', 'https://', (url) => { if (url && url.trim()) { restoreCoreSelection(); document.execCommand('createLink', false, url.trim()); scheduleCoreAutoSave(); } }); }
+
+    function coreExecCmd(cmd, val = null) {
+        const ed = getActiveDescriptionEditor();
+        if (!ed) { global.showToast('Hãy bấm mở 1 Component để soạn thảo Description trước.'); return; }
+        ed.focus();
+        document.execCommand(cmd, false, val);
+        scheduleCoreAutoSave();
+    }
+
+    function saveCoreSelection() {
+        const sel = window.getSelection();
+        if (sel.rangeCount > 0) coreSavedRange = sel.getRangeAt(0);
+    }
+
+    function restoreCoreSelection() {
+        const ed = getActiveDescriptionEditor();
+        if (!ed) return false;
+        ed.focus();
+        if (coreSavedRange && ed.contains(coreSavedRange.commonAncestorContainer)) {
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(coreSavedRange);
+        }
+        return true;
+    }
+
+    function coreInsertLink() {
+        const ed = getActiveDescriptionEditor();
+        if (!ed) { global.showToast('Hãy mở 1 Component trước khi chèn Link.'); return; }
+        saveCoreSelection();
+        global.openModalPrompt('Nhập đường dẫn (URL):', 'https://', (url) => {
+            if (url && url.trim() && restoreCoreSelection()) {
+                document.execCommand('createLink', false, url.trim());
+                scheduleCoreAutoSave();
+            }
+        });
+    }
+
     function coreInsertImage() {
-        saveCoreSelection(); const picker = document.getElementById('imagePicker');
+        const ed = getActiveDescriptionEditor();
+        if (!ed) { global.showToast('Hãy mở 1 Component trước khi chèn Ảnh.'); return; }
+        saveCoreSelection();
+        const picker = document.getElementById('imagePicker');
         picker.onchange = async (e) => {
             const file = e.target.files[0]; picker.value = ''; if (!file) return;
-            try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true); restoreCoreSelection(); document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:80%; max-width:100%; display:block; margin:8px auto;" alt="image">`); scheduleCoreAutoSave(); }
-            catch (err) { global.openModalAlert('Lỗi chèn ảnh: ' + err.message); }
+            try {
+                const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true);
+                if (restoreCoreSelection()) {
+                    document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:80%; max-width:100%; display:block; margin:8px auto;" alt="image">`);
+                    scheduleCoreAutoSave();
+                    global.showToast('Đã chèn ảnh! Chạm vào ảnh để thu phóng hoặc cắt.');
+                }
+            } catch (err) { global.openModalAlert('Lỗi chèn ảnh: ' + err.message); }
         };
         picker.click();
     }
+
+    function buildStructuredCoreHtmlForExport(th) {
+        const comps = Array.isArray(th?.coreComponents) ? th.coreComponents : [];
+        if (comps.length === 0) return '<p>(Chưa có Component nào)</p>';
+        return comps.map((c) => `<h2>${global.escapeHtml(c.title || 'Component')}</h2>${c.description || '<p><br></p>'}`).join('');
+    }
+
     async function exportThemeCore(format) {
         await saveThemeCore(true);
-        const title = document.getElementById('mf-core-title').value.trim() || 'Mindflow_Core';
-        const html = global.serializeEditorHTML(document.getElementById('mf-core-editor').innerHTML);
+        const th = getActiveTheme();
+        if (!th) return;
+        const title = th.coreTitle || (th.name + ' — Core');
+        const html = buildStructuredCoreHtmlForExport(th);
         try {
             if (format === 'docx') { global.showToast('Đang xuất .docx...'); await DocxUtils.exportDocx(title, html); global.showToast('Đã xuất .docx!'); }
             else if (format === 'txt') { DocxUtils.exportTxt(title, html); global.showToast('Đã xuất .txt!'); }
             else if (format === 'pdf') await DocxUtils.exportPdfPrint(title, html);
         } catch (err) { global.openModalAlert('Lỗi xuất Core: ' + err.message); }
     }
+
     function triggerImportCore() { const inp = document.getElementById('mfCoreImportInput'); inp.value = ''; inp.click(); }
+
+    function parseImportedHtmlToComponents(fallbackTitle, html) {
+        const div = document.createElement('div');
+        div.innerHTML = html || '';
+        const headings = div.querySelectorAll('h1, h2, h3');
+        if (headings.length === 0) {
+            return [{ title: fallbackTitle || 'Tài liệu đã nhập', description: html || '' }];
+        }
+        const comps = [];
+        let curTitle = null;
+        let curParts = [];
+        Array.from(div.childNodes).forEach((node) => {
+            if (node.nodeType === Node.ELEMENT_NODE && ['H1', 'H2', 'H3'].includes(node.tagName)) {
+                if (curTitle !== null || curParts.length > 0) {
+                    comps.push({ title: curTitle || fallbackTitle || 'Mở đầu', description: curParts.join('') });
+                }
+                curTitle = (node.textContent || '').trim() || 'Component';
+                curParts = [];
+            } else {
+                curParts.push(node.nodeType === Node.ELEMENT_NODE ? node.outerHTML : global.escapeHtml(node.textContent || ''));
+            }
+        });
+        if (curTitle !== null || curParts.length > 0) {
+            comps.push({ title: curTitle || fallbackTitle || 'Component', description: curParts.join('') });
+        }
+        return comps.length > 0 ? comps : [{ title: fallbackTitle || 'Tài liệu đã nhập', description: html || '' }];
+    }
+
     async function handleImportCore(e) {
         const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+        const th = getActiveTheme();
+        if (!th) return;
         try {
             const { title, html } = await DocxUtils.importDocumentFile(file);
-            global.openModalConfirm(`Nhập "${file.name}" sẽ thay thế nội dung Core hiện tại. Tiếp tục?`, async (ok) => {
-                if (!ok) return;
-                if (title) document.getElementById('mf-core-title').value = title;
-                document.getElementById('mf-core-editor').innerHTML = await global.hydrateEditorHTML(html);
-                await saveThemeCore(false);
-            });
+            const importedComps = parseImportedHtmlToComponents(title, html);
+            global.openModalConfirm(
+                `Nhập "${file.name}" sẽ thêm ${importedComps.length} Component mới vào Core của Theme "${th.name}". Tiếp tục?`,
+                async (ok) => {
+                    if (!ok) return;
+                    syncExpandedEditorsToMemory();
+                    const now = Date.now();
+                    if (!Array.isArray(th.coreComponents)) th.coreComponents = [];
+                    importedComps.forEach((ic, idx) => {
+                        th.coreComponents.push({
+                            id: 'comp_imp_' + now + '_' + idx,
+                            title: ic.title,
+                            description: ic.description,
+                            createdAt: now + idx,
+                            updatedAt: now + idx
+                        });
+                    });
+                    await saveThemeCore(false);
+                    await renderCoreComponents();
+                }
+            );
         } catch (err) { global.openModalAlert('Không thể nhập file:\n' + err.message); }
     }
 
@@ -703,26 +1125,61 @@
         }
         window.addEventListener('resize', () => { if (currentSubView === 'theme') updateSplitPaneVisibility(); });
 
-        document.getElementById('mf-core-editor')?.addEventListener('paste', async (e) => {
-            for (const item of (e.clipboardData?.items || [])) {
-                if (item.type && item.type.startsWith('image/')) {
-                    e.preventDefault(); saveCoreSelection(); const file = item.getAsFile(); if (!file) return;
-                    try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true); restoreCoreSelection(); document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:80%; max-width:100%; display:block; margin:8px auto;" alt="image">`); scheduleCoreAutoSave(); } catch (_) {}
-                    return;
-                }
+        document.getElementById('mf-core-new-comp-input')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                addComponentFromInput();
             }
         });
     }
 
+
+    function mindflowBack() {
+        if (currentSubView !== 'landing') switchSubView('landing');
+        else global.navigateTo('ou-hub');
+    }
+
+    function getSubView() { return currentSubView; }
+
+    function coreUndo() {
+        const ed = getActiveDescriptionEditor();
+        if (!ed) return;
+        ed.focus();
+        document.execCommand('undo');
+        scheduleCoreAutoSave();
+    }
+
+    function coreRedo() {
+        const ed = getActiveDescriptionEditor();
+        if (!ed) return;
+        ed.focus();
+        document.execCommand('redo');
+        scheduleCoreAutoSave();
+    }
+
+    async function coreApplyKeywords() {
+        const ed = getActiveDescriptionEditor();
+        if (!ed || !global.ThemeDictionary) {
+            global.showToast('Hãy bấm mở 1 Component trước.');
+            return;
+        }
+        if (await global.ThemeDictionary.applyToRichEditor(ed)) {
+            scheduleCoreAutoSave();
+            global.showToast('Đã áp dụng Từ điển Theme cho Description!');
+        } else {
+            global.showToast('Không có từ khóa Theme nào khớp trong Description này.');
+        }
+    }
+
     global.Mindflow = {
-        onEnter, flushSave, switchSubView, openLandingNoteModal, saveLandingNoteModal,
+        onEnter, flushSave, switchSubView, mindflowBack, getSubView, coreUndo, coreRedo, coreApplyKeywords, openLandingNoteModal, saveLandingNoteModal,
         onTimeFilterChange, resetTimeFilter, toggleFilterBar, changeZoom, resetZoom,
         openAppearanceModal, previewAppearance, pickAppearanceBg, clearAppearanceBg, cancelAppearanceModal, saveAppearanceModal,
         loadMoreMessages, scrollToLatest, pickComposerImage, pickComposerFile, promptComposerLink, removePending, sendMessage,
         openImageLightbox, downloadAttachment, openContextMenuAtEl, onMsgContextMenu, onMsgTouchStart, onMsgTouchMove, onMsgTouchEnd,
         toggleHighlightMsg, openAddThemeModal, createThemeInlineAndSelect, saveAddThemeModal,
         openEditMsgModal, saveEditMsgModal, openHistoryModal,
-        openTheme, createTheme, renameCurrentTheme, deleteCurrentTheme, toggleThemePane,
+        openTheme, openThemeDirect, createTheme, renameCurrentTheme, deleteCurrentTheme, toggleThemePane, toggleComponent, addComponentFromInput, editComponentTitle, moveComponent, deleteComponent, onCoreDescFocus, onCoreDescInput,
         scheduleCoreAutoSave, saveThemeCore, coreExecCmd, coreInsertLink, coreInsertImage,
         exportThemeCore, triggerImportCore, handleImportCore
     };
