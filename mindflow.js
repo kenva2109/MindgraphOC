@@ -13,8 +13,51 @@
     let flowFilterVisible = false, themeFilterVisible = false, coreFormatBarVisible = false;
 
     let ctxMsgId = null, ctxSource = 'flow', longPressTimer = null, touchStartX = 0, touchStartY = 0;
+    let isBulkSelectMode = false, bulkSelectTarget = 'flow', selectedMsgIds = new Set(), bulkModalMode = 'add';
+    let composeResizeRaf = null;
     let editingMsgId = null, addThemeMsgId = null, editingLandingNoteIdx = null;
     let activeAppearTarget = null, appearBackup = null, pendingAppearBgRef = '';
+
+
+    function autoResizeComposeEl(el) {
+        if (!el) return;
+        if (!el.value) {
+            el.style.height = '';
+            el.style.overflowY = 'hidden';
+            return;
+        }
+        if (!el.dataset.maxH) {
+            const cs = getComputedStyle(el);
+            const lh = parseFloat(cs.lineHeight) || ((parseFloat(cs.fontSize) || 14) * 1.45);
+            const padV = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+            const borderV = (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+            el.dataset.maxH = String(Math.ceil(lh * 5 + padV + borderV));
+        }
+        const maxH = parseFloat(el.dataset.maxH) || 122;
+        el.style.height = 'auto';
+        const sh = el.scrollHeight;
+        if (sh >= maxH) {
+            el.style.height = maxH + 'px';
+            el.style.overflowY = 'auto';
+        } else {
+            el.style.height = sh + 'px';
+            el.style.overflowY = 'hidden';
+        }
+    }
+
+    function scheduleAutoResizeCompose(el) {
+        if (!el) return;
+        if (!el.value) {
+            el.style.height = '';
+            el.style.overflowY = 'hidden';
+            return;
+        }
+        if (composeResizeRaf) cancelAnimationFrame(composeResizeRaf);
+        composeResizeRaf = requestAnimationFrame(() => {
+            composeResizeRaf = null;
+            autoResizeComposeEl(el);
+        });
+    }
 
     function getHighlightThemeId() { return 'theme_hl_' + activeOuId; }
     function formatDateTime(ts) {
@@ -53,7 +96,7 @@
     async function flushSave() { if (themeCoreDirty && activeThemeId) await saveThemeCore(true); }
 
     async function onEnter(ouId) {
-        await flushSave(); hideContextMenu();
+        await flushSave(); hideContextMenu(); exitBulkSelectMode(true);
         activeOuId = ouId; flowFilter = { year: '', month: '', day: '' }; themeFilter = { year: '', month: '', day: '' };
         flowDisplayLimit = 100; themeDisplayLimit = 100;
         rootPendingAttachments = []; rootPendingLinks = []; themePendingAttachments = []; themePendingLinks = [];
@@ -82,7 +125,7 @@
         if (!fromHistory && currentSubView !== sub && typeof global.pushCurrentStateToHistory === 'function') {
             global.pushCurrentStateToHistory();
         }
-        await flushSave(); hideContextMenu();
+        await flushSave(); hideContextMenu(); exitBulkSelectMode(true);
         if (global.RichImageTools) global.RichImageTools.deselectRichImage();
         currentSubView = sub;
 
@@ -306,13 +349,16 @@
 
         const createdStr = formatDateTime(msg.createdAt || msg.timestamp), editedStr = formatDateTime(msg.timestamp || msg.createdAt);
         const timeTitle = hasHistory ? `Tạo gốc: ${createdStr} | Sửa lần cuối: ${editedStr}` : `Tạo lúc: ${createdStr}`;
+        const isSelected = isBulkSelectMode && bulkSelectTarget === source && selectedMsgIds.has(msg.id);
         return `
-            <div class="mf-msg-card ${isHl ? 'mf-highlighted' : ''}" data-msg-id="${msg.id}" data-source="${source}"
+            <div class="mf-msg-card ${isHl ? 'mf-highlighted' : ''} ${isSelected ? 'mf-msg-selected' : ''}" data-msg-id="${msg.id}" data-source="${source}"
+                 onclick="Mindflow.onMsgCardClick(event, '${msg.id}', '${source}')"
                  oncontextmenu="Mindflow.onMsgContextMenu(event, '${msg.id}', '${source}')"
                  ontouchstart="Mindflow.onMsgTouchStart(event, '${msg.id}', '${source}')"
                  ontouchmove="Mindflow.onMsgTouchMove(event)" ontouchend="Mindflow.onMsgTouchEnd()" ontouchcancel="Mindflow.onMsgTouchEnd()">
                 <div class="mf-msg-header">
                     <div class="mf-msg-meta" title="${timeTitle}">
+                        <span class="mf-select-check" aria-hidden="true">${isSelected ? '✓' : ''}</span>
                         <span class="mf-msg-time">🕒 ${editedStr}</span>
                         ${hasHistory ? `<span class="mf-edited-tag" title="${timeTitle}">· đã sửa</span>` : ''}
                         ${isHl ? `<span class="mf-hl-badge">⭐ Highlight</span>` : ''}
@@ -455,7 +501,7 @@
         };
         await MindGraphDB.putMindflowItem(msg);
         mfItems.push(msg);
-        input.value = ''; atts.length = 0; links.length = 0; renderPendingChips(target);
+        input.value = ''; input.style.height = ''; input.style.overflowY = 'hidden'; atts.length = 0; links.length = 0; renderPendingChips(target);
         if (target === 'flow') { populateTimeFilter('flow'); await renderFlowStream(true); }
         else { renderThemeSelector(); populateTimeFilter('theme'); await renderThemeFlowStream(true); }
     }
@@ -479,8 +525,8 @@
         ctxMsgId = msgId; ctxSource = source;
         const menu = document.getElementById('mf-context-menu');
         menu.innerHTML = source === 'theme'
-            ? `<button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button>`
-            : `<button onclick="Mindflow.openAddThemeModal()">🏷 Add theme</button><button onclick="Mindflow.toggleHighlightMsg()">${msg.highlighted ? '☆ Bỏ Highlight' : '⭐ Highlight'}</button><button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button>`;
+            ? `<button onclick="Mindflow.enterBulkSelectMode('theme', '${msg.id}')">☑️ Chọn nhiều tin</button><button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button>`
+            : `<button onclick="Mindflow.enterBulkSelectMode('flow', '${msg.id}')">☑️ Chọn nhiều tin</button><button onclick="Mindflow.openAddThemeModal()">🏷 Add theme</button><button onclick="Mindflow.toggleHighlightMsg()">${msg.highlighted ? '☆ Bỏ Highlight' : '⭐ Highlight'}</button><button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button>`;
         menu.style.display = 'flex';
         menu.style.left = Math.max(8, Math.min(x, window.innerWidth - (menu.offsetWidth || 210) - 12)) + 'px';
         menu.style.top = Math.max(8, Math.min(y, window.innerHeight - (menu.offsetHeight || 160) - 12)) + 'px';
@@ -507,6 +553,336 @@
         await MindGraphDB.putMindflowItem(msg);
         await renderFlowStream(false);
         global.showToast(msg.highlighted ? 'Đã Highlight & đồng bộ vào Theme Highlight!' : 'Đã bỏ Highlight.');
+    }
+
+
+    /* ==============================================
+       CHỌN NHIỀU TIN NHẮN (BULK ADD / REMOVE THEMES)
+       ============================================== */
+    function getBulkDomIds(target) {
+        return target === 'flow'
+            ? { stage: 'mf-flow-stage', stream: 'mf-flow-stream-inner', composerWrap: 'mf-flow-composer-wrap', bulkBar: 'mf-flow-bulk-bar', countEl: 'mf-flow-bulk-count', selectAllBtn: 'mf-flow-bulk-all-btn', addBtn: 'mf-flow-bulk-add-btn', remBtn: 'mf-flow-bulk-rem-btn' }
+            : { stage: 'mf-tf-stage', stream: 'mf-tf-stream-inner', composerWrap: 'mf-tf-composer-wrap', bulkBar: 'mf-tf-bulk-bar', countEl: 'mf-tf-bulk-count', selectAllBtn: 'mf-tf-bulk-all-btn', addBtn: 'mf-tf-bulk-add-btn', remBtn: 'mf-tf-bulk-rem-btn', quickRemBtn: 'mf-tf-bulk-quick-rem-btn' };
+    }
+
+    function updateBulkBarUI() {
+        const ids = getBulkDomIds(bulkSelectTarget);
+        const stageEl = document.getElementById(ids.stage);
+        const compWrap = document.getElementById(ids.composerWrap);
+        const bar = document.getElementById(ids.bulkBar);
+        if (stageEl) stageEl.classList.toggle('mf-bulk-selecting', isBulkSelectMode);
+        if (compWrap) compWrap.style.display = isBulkSelectMode ? 'none' : 'flex';
+        if (bar) bar.style.display = isBulkSelectMode ? 'flex' : 'none';
+        if (!isBulkSelectMode) return;
+
+        const cnt = selectedMsgIds.size;
+        const cntEl = document.getElementById(ids.countEl);
+        if (cntEl) cntEl.innerText = `Đã chọn ${cnt} tin`;
+
+        const addBtn = document.getElementById(ids.addBtn);
+        const remBtn = document.getElementById(ids.remBtn);
+        const quickBtn = ids.quickRemBtn ? document.getElementById(ids.quickRemBtn) : null;
+        if (addBtn) addBtn.disabled = cnt === 0;
+        if (remBtn) remBtn.disabled = cnt === 0;
+        if (quickBtn) quickBtn.disabled = cnt === 0;
+
+        // Cập nhật nhãn nút Chọn hết / Bỏ chọn
+        const visibleCards = Array.from(document.querySelectorAll(`#${ids.stream} .mf-msg-card[data-msg-id]`));
+        const allVisibleSelected = visibleCards.length > 0 && visibleCards.every((c) => selectedMsgIds.has(c.getAttribute('data-msg-id')));
+        const allBtn = document.getElementById(ids.selectAllBtn);
+        if (allBtn) allBtn.innerText = allVisibleSelected ? 'Bỏ chọn' : 'Chọn hết';
+    }
+
+    function enterBulkSelectMode(target = null, initialMsgId = null) {
+        hideContextMenu();
+        const t = target || (currentSubView === 'theme' ? 'theme' : 'flow');
+        if (isBulkSelectMode && bulkSelectTarget !== t) {
+            exitBulkSelectMode(true);
+        }
+        isBulkSelectMode = true;
+        bulkSelectTarget = t;
+        selectedMsgIds = new Set();
+        if (initialMsgId) selectedMsgIds.add(initialMsgId);
+
+        // Cập nhật trực tiếp trên DOM hiện tại (O(N) class toggle, không cần re-render ảnh/HTML!)
+        const ids = getBulkDomIds(t);
+        document.querySelectorAll(`#${ids.stream} .mf-msg-card[data-msg-id]`).forEach((card) => {
+            const id = card.getAttribute('data-msg-id');
+            const sel = selectedMsgIds.has(id);
+            card.classList.toggle('mf-msg-selected', sel);
+            const chk = card.querySelector('.mf-select-check');
+            if (chk) chk.textContent = sel ? '✓' : '';
+        });
+        updateBulkBarUI();
+    }
+
+    function exitBulkSelectMode(silent = false) {
+        if (!isBulkSelectMode && selectedMsgIds.size === 0) return;
+        const prevTarget = bulkSelectTarget;
+        isBulkSelectMode = false;
+        selectedMsgIds.clear();
+        const ids = getBulkDomIds(prevTarget);
+        const stageEl = document.getElementById(ids.stage);
+        const compWrap = document.getElementById(ids.composerWrap);
+        const bar = document.getElementById(ids.bulkBar);
+        if (stageEl) stageEl.classList.remove('mf-bulk-selecting');
+        if (compWrap) compWrap.style.display = 'flex';
+        if (bar) bar.style.display = 'none';
+        document.querySelectorAll(`#${ids.stream} .mf-msg-card.mf-msg-selected`).forEach((card) => {
+            card.classList.remove('mf-msg-selected');
+            const chk = card.querySelector('.mf-select-check');
+            if (chk) chk.textContent = '';
+        });
+        if (!silent) global.showToast('Đã thoát chế độ chọn nhiều tin.');
+    }
+
+    function onMsgCardClick(e, msgId, source) {
+        if (!isBulkSelectMode || bulkSelectTarget !== source) return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSelectMsg(msgId, source);
+    }
+
+    function toggleSelectMsg(msgId, source) {
+        if (!isBulkSelectMode || bulkSelectTarget !== source) return;
+        const willSelect = !selectedMsgIds.has(msgId);
+        if (willSelect) selectedMsgIds.add(msgId);
+        else selectedMsgIds.delete(msgId);
+
+        const ids = getBulkDomIds(source);
+        const card = document.querySelector(`#${ids.stream} .mf-msg-card[data-msg-id="${msgId}"]`);
+        if (card) {
+            card.classList.toggle('mf-msg-selected', willSelect);
+            const chk = card.querySelector('.mf-select-check');
+            if (chk) chk.textContent = willSelect ? '✓' : '';
+        }
+        updateBulkBarUI();
+    }
+
+    function toggleSelectAllVisible(target) {
+        if (!isBulkSelectMode || bulkSelectTarget !== target) return;
+        const ids = getBulkDomIds(target);
+        const cards = Array.from(document.querySelectorAll(`#${ids.stream} .mf-msg-card[data-msg-id]`));
+        if (cards.length === 0) return;
+        const allSelected = cards.every((c) => selectedMsgIds.has(c.getAttribute('data-msg-id')));
+        cards.forEach((card) => {
+            const id = card.getAttribute('data-msg-id');
+            if (allSelected) selectedMsgIds.delete(id);
+            else selectedMsgIds.add(id);
+            card.classList.toggle('mf-msg-selected', !allSelected);
+            const chk = card.querySelector('.mf-select-check');
+            if (chk) chk.textContent = !allSelected ? '✓' : '';
+        });
+        updateBulkBarUI();
+    }
+
+    // Mở hộp thoại Gắn / Gỡ Theme hàng loạt (tách rõ Tab Thêm và Tab Xóa để không bao giờ ghi đè nhầm Theme khác!)
+    function openBulkThemeModal(mode = 'add') {
+        if (selectedMsgIds.size === 0) {
+            global.showToast('Hãy chọn ít nhất 1 tin nhắn trước.');
+            return;
+        }
+        bulkModalMode = mode === 'remove' ? 'remove' : 'add';
+        document.getElementById('mf-bulk-new-theme-inline').value = '';
+        renderBulkThemeModal();
+        document.getElementById('mf-bulk-theme-modal').style.display = 'flex';
+    }
+
+    function switchBulkThemeTab(mode) {
+        bulkModalMode = mode === 'remove' ? 'remove' : 'add';
+        renderBulkThemeModal();
+    }
+
+    function renderBulkThemeModal() {
+        const selectedMsgs = mfItems.filter((m) => selectedMsgIds.has(m.id));
+        const total = selectedMsgs.length;
+        const hlId = getHighlightThemeId();
+
+        document.getElementById('mf-bulk-modal-count').innerText = `${total} tin nhắn đã chọn`;
+        document.getElementById('mf-bulk-tab-add').classList.toggle('active', bulkModalMode === 'add');
+        document.getElementById('mf-bulk-tab-remove').classList.toggle('active', bulkModalMode === 'remove');
+        document.getElementById('mf-bulk-create-row').style.display = bulkModalMode === 'add' ? 'flex' : 'none';
+
+        const applyBtn = document.getElementById('mf-bulk-apply-btn');
+        if (applyBtn) {
+            applyBtn.innerText = bulkModalMode === 'add' ? `➕ Thêm ${total} tin vào Theme đã chọn` : `➖ Xóa ${total} tin khỏi Theme đã chọn`;
+            applyBtn.className = bulkModalMode === 'add' ? 'btn-primary' : 'btn-danger';
+        }
+
+        const hint = document.getElementById('mf-bulk-modal-hint');
+        if (hint) {
+            hint.innerText = bulkModalMode === 'add'
+                ? 'Các Theme bạn tích sẽ được THÊM vào toàn bộ tin đã chọn (giữ nguyên mọi Theme khác đang có của từng tin).'
+                : 'Các Theme bạn tích sẽ được GỠ khỏi các tin đã chọn (chỉ gỡ liên kết Theme, KHÔNG xóa tin gốc bên Rootflow).';
+        }
+
+        const listEl = document.getElementById('mf-bulk-theme-list');
+        if (!listEl) return;
+
+        // Tính số lượng tin đang thuộc mỗi Theme (bao gồm Highlight)
+        const countMap = new Map();
+        mfThemes.forEach((t) => countMap.set(t.id, 0));
+        selectedMsgs.forEach((m) => {
+            if (m.highlighted) countMap.set(hlId, (countMap.get(hlId) || 0) + 1);
+            (m.themeIds || []).forEach((tid) => {
+                if (tid !== hlId && countMap.has(tid)) countMap.set(tid, (countMap.get(tid) || 0) + 1);
+            });
+        });
+
+        const rows = [];
+        mfThemes.forEach((t) => {
+            const c = countMap.get(t.id) || 0;
+            if (bulkModalMode === 'remove' && c === 0) return;
+            const icon = t.isSystemHighlight ? '⭐' : '#';
+            const badgeText = c === total
+                ? `cả ${total}/${total} tin`
+                : (c > 0 ? `đang có ${c}/${total} tin` : 'chưa có');
+            rows.push(`
+                <label class="mf-theme-check-row" style="justify-content:space-between;">
+                    <span style="display:flex; align-items:center; gap:8px; min-width:0;">
+                        <input type="checkbox" value="${t.id}" data-is-hl="${t.isSystemHighlight ? '1' : '0'}">
+                        <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${icon} ${global.escapeHtml(t.name)}</span>
+                    </span>
+                    <small style="opacity:0.72; flex-shrink:0;">${badgeText}</small>
+                </label>
+            `);
+        });
+
+        if (rows.length === 0) {
+            listEl.innerHTML = `<p style="font-size:13px; opacity:0.75; text-align:center; padding:14px 6px;">${
+                bulkModalMode === 'remove'
+                    ? 'Các tin nhắn bạn chọn hiện chưa thuộc Theme nào.'
+                    : 'Chưa có Theme nào. Hãy tạo Theme mới ở ô bên dưới.'
+            }</p>`;
+        } else {
+            listEl.innerHTML = rows.join('');
+        }
+    }
+
+    async function createThemeInlineForBulk() {
+        const inp = document.getElementById('mf-bulk-new-theme-inline');
+        const name = (inp?.value || '').trim();
+        if (!name) return;
+        const now = Date.now();
+        const th = {
+            id: 'theme_' + now + '_' + Math.random().toString(36).slice(2, 5),
+            ouId: activeOuId, name, aliases: [], isSystemHighlight: false,
+            coreTitle: name + ' — Core', coreComponents: [], coreContent: '',
+            createdAt: now, updatedAt: now
+        };
+        await MindGraphDB.putMindflowTheme(th);
+        mfThemes.push(th);
+        if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+        inp.value = '';
+
+        // Giữ lại các checkbox đang tích trước khi vẽ lại danh sách + tự tích Theme vừa tạo
+        const checkedBefore = new Set(Array.from(document.querySelectorAll('#mf-bulk-theme-list input[type="checkbox"]:checked')).map((cb) => cb.value));
+        checkedBefore.add(th.id);
+        renderBulkThemeModal();
+        document.querySelectorAll('#mf-bulk-theme-list input[type="checkbox"]').forEach((cb) => {
+            if (checkedBefore.has(cb.value)) cb.checked = true;
+        });
+        global.showToast(`Đã tạo Theme "${name}" và tự động tích chọn!`);
+    }
+
+    async function applyBulkThemeModal() {
+        const checkedBoxes = Array.from(document.querySelectorAll('#mf-bulk-theme-list input[type="checkbox"]:checked'));
+        if (checkedBoxes.length === 0) {
+            global.showToast('Vui lòng tích chọn ít nhất 1 Theme.');
+            return;
+        }
+        const targetThemeIds = checkedBoxes.map((cb) => cb.value);
+        const hlId = getHighlightThemeId();
+        const includesHl = targetThemeIds.includes(hlId);
+
+        const changed = [];
+        mfItems.forEach((msg) => {
+            if (!selectedMsgIds.has(msg.id)) return;
+            if (!Array.isArray(msg.themeIds)) msg.themeIds = [];
+            let dirty = false;
+
+            if (bulkModalMode === 'add') {
+                targetThemeIds.forEach((tid) => {
+                    if (!msg.themeIds.includes(tid)) {
+                        msg.themeIds.push(tid);
+                        dirty = true;
+                    }
+                });
+                if (includesHl && !msg.highlighted) {
+                    msg.highlighted = true;
+                    dirty = true;
+                }
+            } else {
+                const removeSet = new Set(targetThemeIds);
+                const beforeLen = msg.themeIds.length;
+                msg.themeIds = msg.themeIds.filter((tid) => !removeSet.has(tid));
+                if (msg.themeIds.length !== beforeLen) dirty = true;
+                if (includesHl && msg.highlighted) {
+                    msg.highlighted = false;
+                    dirty = true;
+                }
+            }
+
+            if (dirty) changed.push(msg);
+        });
+
+        document.getElementById('mf-bulk-theme-modal').style.display = 'none';
+        const totalSelected = selectedMsgIds.size;
+
+        if (changed.length > 0) {
+            await MindGraphDB.putMindflowItemsBulk(changed);
+        }
+
+        const prevTarget = bulkSelectTarget;
+        exitBulkSelectMode(true);
+
+        if (prevTarget === 'flow') {
+            await renderFlowStream(false);
+        } else {
+            renderThemeSelector();
+            populateTimeFilter('theme');
+            await renderThemeFlowStream(false);
+        }
+
+        global.showToast(
+            bulkModalMode === 'add'
+                ? `Đã thêm ${changed.length}/${totalSelected} tin vào ${targetThemeIds.length} Theme!`
+                : `Đã gỡ ${changed.length}/${totalSelected} tin khỏi ${targetThemeIds.length} Theme!`
+        );
+    }
+
+    // Nút nhanh 1 chạm ngay trong Theme Flow: gỡ toàn bộ tin đã chọn khỏi Theme đang mở
+    async function quickRemoveSelectedFromCurrentTheme() {
+        if (!activeThemeId || selectedMsgIds.size === 0) return;
+        const th = getActiveTheme();
+        if (!th) return;
+        const hlId = getHighlightThemeId();
+        const isHl = Boolean(th.isSystemHighlight || th.id === hlId);
+
+        const changed = [];
+        mfItems.forEach((msg) => {
+            if (!selectedMsgIds.has(msg.id)) return;
+            let dirty = false;
+            if (Array.isArray(msg.themeIds) && msg.themeIds.includes(th.id)) {
+                msg.themeIds = msg.themeIds.filter((id) => id !== th.id);
+                dirty = true;
+            }
+            if (isHl && msg.highlighted) {
+                msg.highlighted = false;
+                msg.themeIds = (msg.themeIds || []).filter((id) => id !== hlId);
+                dirty = true;
+            }
+            if (dirty) changed.push(msg);
+        });
+
+        if (changed.length > 0) {
+            await MindGraphDB.putMindflowItemsBulk(changed);
+        }
+        exitBulkSelectMode(true);
+        renderThemeSelector();
+        populateTimeFilter('theme');
+        await renderThemeFlowStream(false);
+        global.showToast(`Đã gỡ ${changed.length} tin khỏi "${th.name}" (vẫn giữ nguyên ở Rootflow)!`);
     }
 
     function openAddThemeModal() {
@@ -596,6 +972,7 @@
         await flushSave();
         const theme = mfThemes.find((t) => t.id === themeId) || mfThemes[0];
         if (!theme) return;
+        exitBulkSelectMode(true);
         activeThemeId = theme.id;
         themeFilter = { year: '', month: '', day: '' };
         themeDisplayLimit = 100;
@@ -1153,6 +1530,8 @@
 
         [['mf-compose-input', 'flow'], ['mf-tf-compose-input', 'theme']].forEach(([elId, target]) => {
             const inp = document.getElementById(elId); if (!inp) return;
+            inp.addEventListener('input', () => scheduleAutoResizeCompose(inp), { passive: true });
+            inp.addEventListener('glossary-expanded', () => scheduleAutoResizeCompose(inp));
             inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(target); } });
             inp.addEventListener('paste', async (e) => {
                 for (const item of (e.clipboardData?.items || [])) {
@@ -1187,7 +1566,16 @@
             const stop = () => { if (!resizing) return; resizing = false; rz.classList.remove('active'); };
             rz.addEventListener('pointerup', stop); rz.addEventListener('pointercancel', stop);
         }
-        window.addEventListener('resize', () => { if (currentSubView === 'theme') updateSplitPaneVisibility(); });
+        window.addEventListener('resize', () => {
+            ['mf-compose-input', 'mf-tf-compose-input'].forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) { delete el.dataset.maxH; if (el.value) scheduleAutoResizeCompose(el); }
+            });
+            if (currentSubView === 'theme') updateSplitPaneVisibility();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && isBulkSelectMode) exitBulkSelectMode();
+        });
 
         document.getElementById('mf-core-new-comp-input')?.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -1283,7 +1671,7 @@
         openAppearanceModal, previewAppearance, pickAppearanceBg, clearAppearanceBg, cancelAppearanceModal, saveAppearanceModal,
         loadMoreMessages, scrollToLatest, pickComposerImage, pickComposerFile, promptComposerLink, removePending, sendMessage,
         openImageLightbox, downloadAttachment, openContextMenuAtEl, onMsgContextMenu, onMsgTouchStart, onMsgTouchMove, onMsgTouchEnd,
-        toggleHighlightMsg, openAddThemeModal, createThemeInlineAndSelect, saveAddThemeModal,
+        enterBulkSelectMode, exitBulkSelectMode, onMsgCardClick, toggleSelectAllVisible, openBulkThemeModal, switchBulkThemeTab, createThemeInlineForBulk, applyBulkThemeModal, quickRemoveSelectedFromCurrentTheme, toggleHighlightMsg, openAddThemeModal, createThemeInlineAndSelect, saveAddThemeModal,
         openEditMsgModal, saveEditMsgModal, openHistoryModal,
         openTheme, openThemeDirect, createTheme, renameCurrentTheme, deleteCurrentTheme, toggleThemePane, toggleComponent, addComponentFromInput, editComponentTitle, moveComponent, deleteComponent, onCoreDescFocus, onCoreDescInput,
         scheduleCoreAutoSave, saveThemeCore, coreExecCmd, coreInsertLink, coreInsertImage,

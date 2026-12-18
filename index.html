@@ -355,7 +355,18 @@
                 <div id="mf-flow-stream" class="mf-stream-scroll custom-scroll"><div id="mf-flow-stream-inner" class="mf-stream-inner"></div></div>
                 <button id="mf-flow-jump-btn" class="mf-jump-latest-btn" onclick="Mindflow.scrollToLatest('flow')" title="Nhảy về tin mới nhất">↓</button>
             </div>
-            <div class="mf-composer-wrap">
+            <div id="mf-flow-bulk-bar" class="mf-bulk-bar">
+                <div class="mf-bulk-bar-left">
+                    <b id="mf-flow-bulk-count">Đã chọn 0 tin</b>
+                    <button id="mf-flow-bulk-all-btn" onclick="Mindflow.toggleSelectAllVisible('flow')">Chọn hết</button>
+                </div>
+                <div class="mf-bulk-bar-actions">
+                    <button id="mf-flow-bulk-add-btn" class="btn-primary" onclick="Mindflow.openBulkThemeModal('add')">➕ Thêm Theme</button>
+                    <button id="mf-flow-bulk-rem-btn" class="btn-warning" onclick="Mindflow.openBulkThemeModal('remove')">➖ Xóa Theme</button>
+                    <button onclick="Mindflow.exitBulkSelectMode()" title="Thoát chọn nhiều">✕</button>
+                </div>
+            </div>
+            <div id="mf-flow-composer-wrap" class="mf-composer-wrap">
                 <div id="mf-pending-bar" class="mf-pending-bar"></div>
                 <div class="mf-composer-row">
                     <div class="mf-composer-tools"><button onclick="Mindflow.pickComposerImage('flow')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('flow')" title="Tệp">📎</button><button onclick="Mindflow.promptComposerLink('flow')" title="Link">🔗</button></div>
@@ -386,7 +397,19 @@
                         <div id="mf-tf-stream" class="mf-stream-scroll custom-scroll"><div id="mf-tf-stream-inner" class="mf-stream-inner"></div></div>
                         <button id="mf-tf-jump-btn" class="mf-jump-latest-btn" onclick="Mindflow.scrollToLatest('theme')" title="Nhảy về tin mới nhất">↓</button>
                     </div>
-                    <div class="mf-composer-wrap">
+                    <div id="mf-tf-bulk-bar" class="mf-bulk-bar">
+                        <div class="mf-bulk-bar-left">
+                            <b id="mf-tf-bulk-count">Đã chọn 0 tin</b>
+                            <button id="mf-tf-bulk-all-btn" onclick="Mindflow.toggleSelectAllVisible('theme')">Chọn hết</button>
+                        </div>
+                        <div class="mf-bulk-bar-actions">
+                            <button id="mf-tf-bulk-quick-rem-btn" class="btn-danger" onclick="Mindflow.quickRemoveSelectedFromCurrentTheme()" title="Gỡ nhanh khỏi Theme đang mở">➖ Gỡ Theme này</button>
+                            <button id="mf-tf-bulk-add-btn" class="btn-primary" onclick="Mindflow.openBulkThemeModal('add')">➕ Thêm</button>
+                            <button id="mf-tf-bulk-rem-btn" class="btn-warning" onclick="Mindflow.openBulkThemeModal('remove')">➖ Gỡ khác</button>
+                            <button onclick="Mindflow.exitBulkSelectMode()" title="Thoát chọn nhiều">✕</button>
+                        </div>
+                    </div>
+                    <div id="mf-tf-composer-wrap" class="mf-composer-wrap">
                         <div id="mf-tf-pending-bar" class="mf-pending-bar"></div>
                         <div class="mf-composer-row">
                             <div class="mf-composer-tools"><button onclick="Mindflow.pickComposerImage('theme')">🖼</button><button onclick="Mindflow.pickComposerFile('theme')">📎</button><button onclick="Mindflow.promptComposerLink('theme')">🔗</button></div>
@@ -657,6 +680,31 @@
     <div id="mf-appearance-modal" class="modal-wrapper"><div class="modal-box" style="width:440px;"><h3 id="mfa-modal-title" class="modal-title">🎨 Tùy chỉnh Giao diện</h3><label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; cursor:pointer;"><input type="checkbox" id="mfa-use-global" onchange="Mindflow.previewAppearance(false)"> <b>Dùng Màu nền chung từ Trang chủ</b></label><div class="form-row"><div class="form-group"><label>Màu nền</label><input type="color" id="mfa-bg-color" oninput="Mindflow.previewAppearance(true)" style="width:100%; height:34px; border:none; cursor:pointer;"></div><div class="form-group"><label>Ảnh nền</label><div style="display:flex; gap:6px;"><button class="btn-primary" style="flex:1;" onclick="Mindflow.pickAppearanceBg()">⬆ Up ảnh</button><button class="btn-danger" onclick="Mindflow.clearAppearanceBg()">Xóa</button></div></div></div><div class="form-row"><div class="form-group"><label>Màu lớp phủ</label><input type="color" id="mfa-ov-color" oninput="Mindflow.previewAppearance(true)" style="width:100%; height:34px; border:none; cursor:pointer;"></div><div class="form-group"><label>Opacity lớp phủ: <b id="mfa-ov-opacity-val">35%</b></label><input type="range" id="mfa-ov-opacity" min="0" max="1" step="0.01" oninput="Mindflow.previewAppearance(true)"></div></div><div class="form-row"><div class="form-group"><label id="mfa-bubble-label">Màu khung tin nhắn</label><input type="color" id="mfa-bubble-color" oninput="Mindflow.previewAppearance(true)" style="width:100%; height:34px; border:none; cursor:pointer;"></div><div class="form-group"><label><span id="mfa-bubble-op-label">Độ mờ khung</span>: <b id="mfa-bubble-opacity-val">92%</b></label><input type="range" id="mfa-bubble-opacity" min="0.05" max="1" step="0.01" oninput="Mindflow.previewAppearance(false)"></div></div><div class="form-group"><label>Màu chữ</label><input type="color" id="mfa-text-color" oninput="Mindflow.previewAppearance(true)" style="width:100%; height:34px; border:none; cursor:pointer;"></div><div class="modal-buttons"><button onclick="Mindflow.cancelAppearanceModal()">Hủy</button><button class="btn-primary" onclick="Mindflow.saveAppearanceModal()">Lưu giao diện</button></div></div></div>
 
     <div id="mf-add-theme-modal" class="modal-wrapper"><div class="modal-box" style="width:440px;"><h3 class="modal-title">🏷 Thêm / Gỡ Theme cho Tin nhắn</h3><p style="font-size:12px; opacity:0.8; margin-top:0;">Tích chọn để thêm, bỏ tích để gỡ khỏi Theme (tự đồng bộ). Không giới hạn số Theme.</p><div id="mf-add-theme-list" class="custom-scroll" style="display:flex; flex-direction:column; gap:6px; max-height:42dvh; overflow-y:auto; margin-bottom:10px;"></div><div style="display:flex; gap:6px;"><input type="text" id="mf-new-theme-inline" class="modal-input" style="margin:0; flex:1;" placeholder="Tạo Theme mới và thêm luôn..."><button class="btn-action" onclick="Mindflow.createThemeInlineAndSelect()">+ Tạo &amp; Thêm</button></div><div class="modal-buttons"><button onclick="document.getElementById('mf-add-theme-modal').style.display='none'">Hủy</button><button class="btn-primary" onclick="Mindflow.saveAddThemeModal()">Lưu đồng bộ</button></div></div></div>
+
+    
+    <div id="mf-bulk-theme-modal" class="modal-wrapper">
+        <div class="modal-box" style="width:460px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                <h3 class="modal-title" style="margin:0;">🏷 Xử lý Theme hàng loạt</h3>
+                <button onclick="document.getElementById('mf-bulk-theme-modal').style.display='none'" style="padding:2px 8px;">✕</button>
+            </div>
+            <div style="font-size:12px; font-weight:700; color:var(--primary); margin-bottom:8px;" id="mf-bulk-modal-count">0 tin nhắn đã chọn</div>
+            <div class="gl-tabs" style="margin-bottom:10px;">
+                <div class="gl-tab active" id="mf-bulk-tab-add" onclick="Mindflow.switchBulkThemeTab('add')">➕ Thêm vào Theme</div>
+                <div class="gl-tab" id="mf-bulk-tab-remove" onclick="Mindflow.switchBulkThemeTab('remove')">➖ Xóa khỏi Theme</div>
+            </div>
+            <p id="mf-bulk-modal-hint" style="font-size:12px; opacity:0.82; margin:0 0 10px 0; line-height:1.45;"></p>
+            <div id="mf-bulk-theme-list" class="custom-scroll" style="display:flex; flex-direction:column; gap:6px; max-height:38dvh; overflow-y:auto; margin-bottom:10px;"></div>
+            <div id="mf-bulk-create-row" style="display:flex; gap:6px; margin-bottom:4px;">
+                <input type="text" id="mf-bulk-new-theme-inline" class="modal-input" style="margin:0; flex:1;" placeholder="Tạo Theme mới và tích chọn luôn...">
+                <button class="btn-action" onclick="Mindflow.createThemeInlineForBulk()">+ Tạo &amp; Chọn</button>
+            </div>
+            <div class="modal-buttons">
+                <button onclick="document.getElementById('mf-bulk-theme-modal').style.display='none'">Hủy</button>
+                <button id="mf-bulk-apply-btn" class="btn-primary" onclick="Mindflow.applyBulkThemeModal()">Áp dụng</button>
+            </div>
+        </div>
+    </div>
 
     <div id="mf-edit-msg-modal" class="modal-wrapper"><div class="modal-box" style="width:480px;"><h3 class="modal-title">✏️ Chỉnh sửa Tin nhắn</h3><p style="font-size:12px; opacity:0.78; margin-top:0;">Bản cũ sẽ tự động lưu vào Lịch sử chỉnh sửa. Thứ tự gốc và bộ lọc ngày tạo gốc không đổi.</p><textarea id="mf-edit-msg-textarea" spellcheck="false" class="modal-input" rows="5" style="margin:0;"></textarea><div class="modal-buttons"><button onclick="document.getElementById('mf-edit-msg-modal').style.display='none'">Hủy</button><button class="btn-primary" onclick="Mindflow.saveEditMsgModal()">Lưu chỉnh sửa</button></div></div></div>
 

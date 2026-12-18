@@ -741,6 +741,7 @@ function openHeaderMenu(btnEl, context) {
         if (sub === 'flow') {
             const zFlow = Mindflow.getPaneZoom('flowAppearance');
             html = `
+                <button onclick="closeHeaderMenu(); Mindflow.enterBulkSelectMode('flow')">☑️ Chọn nhiều tin (Thêm / Xóa Theme)</button>
                 <button onclick="closeHeaderMenu(); Mindflow.toggleFilterBar('flow')">🔍 Lọc theo Năm / Tháng / Ngày</button>
                 <div class="hm-zoom-row">
                     <span>🔎 Cỡ chữ Rootflow</span>
@@ -781,6 +782,7 @@ function openHeaderMenu(btnEl, context) {
                 <button onclick="closeHeaderMenu(); Mindflow.resetThemeSplit50()">◫ Chia đều 50 / 50</button>
                 ${sep}
                 <div class="hm-section-label">🌊 Tùy chọn Theme Flow</div>
+                <button onclick="closeHeaderMenu(); Mindflow.enterBulkSelectMode('theme')">☑️ Chọn nhiều tin (Thêm / Gỡ Theme)</button>
                 <button onclick="closeHeaderMenu(); Mindflow.toggleFilterBar('theme')">🔍 Lọc Năm / Tháng / Ngày</button>
                 <div class="hm-zoom-row">
                     <span>🔎 Cỡ chữ Flow</span>

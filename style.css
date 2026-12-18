@@ -1148,3 +1148,92 @@ body.fast-typing-mode #ctl-editor {
         height: 24px !important;
     }
 }
+
+
+/* =========================================================
+   v10: AUTO-GROW 5-LINE FLOW COMPOSER + BULK MULTI-SELECT MESSAGES
+   ========================================================= */
+.mf-compose-input {
+    min-height: 38px;
+    max-height: calc(1.45em * 5 + 18px) !important;
+    overflow-y: hidden;
+    line-height: 1.45;
+}
+
+.mf-select-check {
+    display: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid rgba(148, 163, 184, 0.75);
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+    flex-shrink: 0;
+    margin-right: 3px;
+    background: transparent;
+    color: #fff;
+}
+.mf-bulk-selecting .mf-select-check {
+    display: inline-flex;
+}
+.mf-bulk-selecting .mf-msg-card {
+    cursor: pointer;
+    user-select: none;
+}
+.mf-bulk-selecting .mf-msg-card a,
+.mf-bulk-selecting .mf-msg-card img,
+.mf-bulk-selecting .mf-msg-card .mf-file-chip,
+.mf-bulk-selecting .mf-msg-card .mf-msg-dots-btn {
+    pointer-events: none;
+}
+.mf-msg-card.mf-msg-selected {
+    border-color: var(--primary) !important;
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.4) !important;
+    background: color-mix(in srgb, var(--mf-bubble-bg, #1e293b) 82%, #2563eb 18%) !important;
+}
+.mf-msg-card.mf-msg-selected .mf-select-check {
+    background: var(--primary);
+    border-color: var(--primary);
+}
+
+.mf-bulk-bar {
+    display: none;
+    position: relative;
+    z-index: 6;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    background: var(--panel);
+    border-top: 2px solid var(--primary);
+    flex-shrink: 0;
+}
+.mf-bulk-bar-left,
+.mf-bulk-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.mf-bulk-bar-left b {
+    font-size: 13px;
+    color: var(--primary);
+}
+.mf-bulk-bar button {
+    padding: 5px 9px;
+    font-size: 12px;
+}
+
+@media (max-width: 540px) {
+    .mf-bulk-bar {
+        padding: 6px 8px;
+        gap: 6px;
+    }
+    .mf-bulk-bar button {
+        padding: 4px 7px;
+        font-size: 11.5px;
+    }
+}
