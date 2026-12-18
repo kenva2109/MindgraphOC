@@ -27,13 +27,17 @@ let autoSaveTimer = null;
 
 function serializeEditorHTML(html) {
     if (!html) return '';
-    const div = document.createElement('div');
-    div.innerHTML = html;
-    div.querySelectorAll('img').forEach((img) => {
-        const mid = img.getAttribute('data-media-id');
-        if (mid) img.setAttribute('src', 'media://' + mid);
+    // Fast path O(1): không tạo DOM ảo nếu nội dung không chứa thẻ <img>
+    if (html.indexOf('<img') === -1 && html.indexOf('<IMG') === -1) return html;
+    return html.replace(/<img\b[^>]*>/gi, (tag) => {
+        const midMatch = tag.match(/data-media-id=["']([^"']+)["']/i);
+        if (!midMatch) return tag;
+        const targetSrc = 'media://' + midMatch[1];
+        if (/\bsrc=["'][^"']*["']/i.test(tag)) {
+            return tag.replace(/\bsrc=["'][^"']*["']/i, `src="${targetSrc}"`);
+        }
+        return tag.replace(/<img\b/i, `<img src="${targetSrc}"`);
     });
-    return div.innerHTML;
 }
 
 async function hydrateEditorHTML(html) {
@@ -75,7 +79,7 @@ function scheduleGraphAutoSave() {
     if (autoSaveTimer) clearTimeout(autoSaveTimer);
     autoSaveTimer = setTimeout(() => {
         saveCurrentGraph(true);
-    }, 800);
+    }, 2500);
 }
 
 async function saveAppSettings() {
@@ -435,11 +439,37 @@ async function applyCrop() {
    ============================================== */
 let rteSyncTimer = null;
 
+function syncMindgraphFastTextarea() {
+    const rte = document.getElementById('rte-content');
+    const ta = document.getElementById('rte-fast-textarea');
+    const bar = document.querySelector('#editor-active .rte-toolbar');
+    if (!rte || !ta) return;
+    const fast = Boolean(window.isFastTypingMode && window.isFastTypingMode());
+    if (fast) {
+        const rawHtml = (activeNodeId && workingGraph.nodes[activeNodeId]) ? (workingGraph.nodes[activeNodeId].content || '') : '';
+        ta.value = window.htmlToFastText ? window.htmlToFastText(rawHtml) : (rte.textContent || '');
+        rte.style.display = 'none';
+        ta.style.display = 'block';
+        if (bar) bar.style.display = 'none';
+    } else {
+        ta.style.display = 'none';
+        rte.style.display = 'block';
+        if (bar) bar.style.display = 'flex';
+    }
+}
+window.syncMindgraphFastTextarea = syncMindgraphFastTextarea;
+
 function flushActiveNodeEditorToMemory() {
     if (rteSyncTimer) { clearTimeout(rteSyncTimer); rteSyncTimer = null; }
     if (activeNodeId && workingGraph.nodes[activeNodeId]) {
+        const fast = Boolean(window.isFastTypingMode && window.isFastTypingMode());
+        const ta = document.getElementById('rte-fast-textarea');
         const ed = document.getElementById('rte-content');
-        if (ed) workingGraph.nodes[activeNodeId].content = serializeEditorHTML(ed.innerHTML);
+        if (fast && ta && ta.style.display !== 'none') {
+            workingGraph.nodes[activeNodeId].content = window.fastTextToHtml(ta.value);
+        } else if (ed) {
+            workingGraph.nodes[activeNodeId].content = serializeEditorHTML(ed.innerHTML);
+        }
     }
 }
 
@@ -455,13 +485,13 @@ function handleEditorInput() {
     rteSyncTimer = setTimeout(() => {
         flushActiveNodeEditorToMemory();
         scheduleGraphAutoSave();
-    }, 500);
+    }, 1200);
 }
 
 function handleEditorBlur() {
     flushActiveNodeEditorToMemory();
     commitUndoForText();
-    formatEditorContent(true);
+    if (isGraphDirty) saveCurrentGraph(true);
 }
 
 async function formatEditorContent(silent = false) {
@@ -500,8 +530,28 @@ function recordHistory() {
 
 async function performUndoRedo(isUndo) {
     if (isUndo ? undoStack.length === 0 : redoStack.length === 0) return;
+    flushActiveNodeEditorToMemory();
+    const entry = isUndo ? undoStack.pop() : redoStack.pop();
+    if (entry && typeof entry === 'object' && entry.__delta === 'node-text') {
+        const node = workingGraph.nodes[entry.id];
+        if (node) {
+            (isUndo ? redoStack : undoStack).push({ __delta: 'node-text', id: node.id, title: node.title || '', content: node.content || '' });
+            node.title = entry.title;
+            node.content = entry.content;
+            if (activeNodeId === node.id) {
+                document.getElementById('node-title-input').value = node.title;
+                document.getElementById('rte-content').innerHTML = await hydrateEditorHTML(node.content);
+                if (window.isFastTypingMode?.()) syncMindgraphFastTextarea();
+            }
+            const titleEl = document.querySelector(`#nodes-layer .graph-node[data-node-id="${node.id}"] .mg-node-title`);
+            if (titleEl) titleEl.textContent = node.title;
+        }
+        updateUndoRedoBtns();
+        scheduleGraphAutoSave();
+        return;
+    }
     (isUndo ? redoStack : undoStack).push(JSON.stringify(workingGraph));
-    workingGraph = JSON.parse(isUndo ? undoStack.pop() : redoStack.pop());
+    workingGraph = JSON.parse(entry);
     if (activeNodeId && !workingGraph.nodes[activeNodeId]) {
         activeNodeId = null;
         document.getElementById('editor-empty').style.display = 'block';
@@ -509,6 +559,7 @@ async function performUndoRedo(isUndo) {
     } else if (activeNodeId) {
         document.getElementById('node-title-input').value = workingGraph.nodes[activeNodeId].title || '';
         document.getElementById('rte-content').innerHTML = await hydrateEditorHTML(workingGraph.nodes[activeNodeId].content || '');
+        if (window.isFastTypingMode?.()) syncMindgraphFastTextarea();
         updateEdgeControls();
     }
     updateSubgraphDropdowns();
@@ -542,15 +593,21 @@ document.addEventListener('keydown', (e) => {
 
 let textFocusState = null;
 function initUndoForText() {
-    if (!textFocusState) textFocusState = JSON.stringify(workingGraph);
+    if (!textFocusState && activeNodeId && workingGraph.nodes[activeNodeId]) {
+        const n = workingGraph.nodes[activeNodeId];
+        textFocusState = { __delta: 'node-text', id: n.id, title: n.title || '', content: n.content || '' };
+    }
 }
 function commitUndoForText() {
-    if (textFocusState && JSON.stringify(workingGraph) !== textFocusState) {
-        undoStack.push(textFocusState);
-        if (undoStack.length > MAX_HISTORY) undoStack.shift();
-        redoStack = [];
-        updateUndoRedoBtns();
-        scheduleGraphAutoSave();
+    if (textFocusState && activeNodeId === textFocusState.id && workingGraph.nodes[activeNodeId]) {
+        const n = workingGraph.nodes[activeNodeId];
+        if ((n.title || '') !== textFocusState.title || (n.content || '') !== textFocusState.content) {
+            undoStack.push(textFocusState);
+            if (undoStack.length > MAX_HISTORY) undoStack.shift();
+            redoStack = [];
+            updateUndoRedoBtns();
+            scheduleGraphAutoSave();
+        }
     }
     textFocusState = null;
 }
@@ -1306,7 +1363,10 @@ async function toggleSubgraphFromEditor(sgId) {
 /* ==============================================
    9. CỐT LÕI RENDER & KÉO THẢ ĐỒ THỊ
    ============================================== */
-async function openGraphFile(fileId) {
+async function openGraphFile(fileId, fromHistory = false) {
+    if (!fromHistory && typeof window.pushCurrentStateToHistory === 'function') {
+        window.pushCurrentStateToHistory();
+    }
     const full = await MindGraphDB.getGraph(fileId);
     if (!full) {
         openModalAlert('Không tìm thấy dữ liệu đồ thị trong IndexedDB!');
@@ -1687,6 +1747,7 @@ async function selectNodeForEdit(id) {
     document.getElementById('editor-active').style.display = 'flex';
     document.getElementById('node-title-input').value = node.title || '';
     document.getElementById('rte-content').innerHTML = await hydrateEditorHTML(node.content || '');
+    syncMindgraphFastTextarea();
 
     const repSgs = [];
     if (node.subgraphIds) {
@@ -1918,9 +1979,9 @@ async function saveCurrentGraph(silent = false) {
         thumb: workingGraphMeta.thumb || '',
         order: workingGraphMeta.order ?? 0,
         updatedAt: now,
-        nodes: JSON.parse(JSON.stringify(workingGraph.nodes)),
-        edges: JSON.parse(JSON.stringify(workingGraph.edges)),
-        subgraphs: JSON.parse(JSON.stringify(workingGraph.subgraphs || {}))
+        nodes: workingGraph.nodes,
+        edges: workingGraph.edges,
+        subgraphs: workingGraph.subgraphs || {}
     };
     await MindGraphDB.putGraph(graphRecord);
 
@@ -2035,3 +2096,32 @@ async function loadMindgraphForOU(ouId) {
 document.getElementById('node-title-input')?.addEventListener('glossary-expanded', () => updateActiveNodeTitle());
 window.loadMindgraphForOU = loadMindgraphForOU;
 window.addEventListener('beforeunload', (e) => { if (isGraphDirty) { e.preventDefault(); e.returnValue = ''; } });
+
+window.getMindgraphNavState = function () {
+    const inWs = document.getElementById('workspace-view')?.style.display === 'flex';
+    return {
+        view: 'mindgraph',
+        ouId: activeMgOuId,
+        sub: inWs && currentFileId ? 'workspace' : 'dashboard',
+        folderId: currentFolderId,
+        fileId: inWs ? currentFileId : null,
+        nodeId: inWs ? activeNodeId : null
+    };
+};
+
+window.restoreMindgraphNavState = async function (st) {
+    await loadMindgraphForOU(st.ouId);
+    if (st.folderId && foldersList.some((f) => f.id === st.folderId)) {
+        await selectFolder(st.folderId);
+    }
+    if (st.sub === 'workspace' && st.fileId) {
+        await openGraphFile(st.fileId, true);
+        if (st.nodeId && workingGraph.nodes[st.nodeId]) {
+            await selectNodeForEdit(st.nodeId);
+            if (!isCompactViewport()) toggleEditorPanel(true);
+        }
+    }
+};
+
+document.getElementById('rte-fast-textarea')?.addEventListener('glossary-expanded', () => handleEditorInput());
+document.getElementById('rte-content')?.addEventListener('glossary-expanded', () => handleEditorInput());

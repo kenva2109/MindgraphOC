@@ -114,46 +114,193 @@ async function flushPendingSaves() {
 }
 window.flushPendingSaves = flushPendingSaves;
 
-async function openOU(ouId, pushHash = true) {
-    const raw = await MindGraphDB.getOU(ouId);
-    if (!raw) { await navigateTo('home', pushHash); return; }
-    currentOuId = raw.id; currentOuRecord = MigrationEngine.normalizeOU(raw, raw.order ?? 0);
-    if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(currentOuId);
-    await navigateTo('ou-hub', pushHash);
-}
-window.openOU = openOU;
+/* ==============================================
+   TRUE NAVIGATION HISTORY STACK (BACK VỀ ĐÚNG TRANG TRƯỚC ĐÓ)
+   ============================================== */
+const navHistory = [];
+const MAX_NAV_HISTORY = 60;
+let isRestoringNav = false;
 
-async function navigateTo(sectionName, pushHash = true) {
+function getCurrentNavState() {
+    if (activeSectionName === 'home') return { view: 'home' };
+    if (activeSectionName === 'ou-hub') return { view: 'ou-hub', ouId: currentOuId };
+    if (activeSectionName === 'mindgraph' && typeof window.getMindgraphNavState === 'function') {
+        return window.getMindgraphNavState();
+    }
+    if (activeSectionName === 'mindflow' && window.Mindflow?.getNavState) {
+        return window.Mindflow.getNavState();
+    }
+    if (activeSectionName === 'cometolive' && window.ComeToLive?.getNavState) {
+        return window.ComeToLive.getNavState();
+    }
+    if (activeSectionName === 'lorenet') return { view: 'lorenet', ouId: currentOuId };
+    return { view: activeSectionName, ouId: currentOuId };
+}
+
+function sameNavState(a, b) {
+    if (!a || !b) return false;
+    return a.view === b.view
+        && (a.ouId || null) === (b.ouId || null)
+        && (a.sub || null) === (b.sub || null)
+        && (a.fileId || null) === (b.fileId || null)
+        && (a.nodeId || null) === (b.nodeId || null)
+        && (a.themeId || null) === (b.themeId || null)
+        && (a.docId || null) === (b.docId || null);
+}
+
+function pushCurrentStateToHistory() {
+    if (isRestoringNav) return;
+    const snap = getCurrentNavState();
+    if (!snap || !snap.view) return;
+    const last = navHistory[navHistory.length - 1];
+    if (last && sameNavState(last, snap)) return;
+    navHistory.push(snap);
+    if (navHistory.length > MAX_NAV_HISTORY) navHistory.shift();
+}
+window.pushCurrentStateToHistory = pushCurrentStateToHistory;
+
+function encodeStateHash(st) {
+    if (!st || st.view === 'home') return '#home';
+    const parts = [st.view, encodeURIComponent(st.ouId || '')];
+    if (st.sub) parts.push(encodeURIComponent(st.sub));
+    if (st.themeId) parts.push(encodeURIComponent(st.themeId));
+    else if (st.fileId) parts.push(encodeURIComponent(st.fileId));
+    else if (st.docId) parts.push(encodeURIComponent(st.docId));
+    return '#' + parts.join('/');
+}
+
+async function restoreRouteState(st, pushBrowserHash = false) {
     const valid = ['home', 'ou-hub', 'mindgraph', 'mindflow', 'cometolive', 'lorenet'];
-    let target = valid.includes(sectionName) ? sectionName : 'home';
+    let target = (st && valid.includes(st.view)) ? st.view : 'home';
+
     closeHeaderMenu();
     if (window.ThemeDictionary) ThemeDictionary.hidePopover(true);
     await flushPendingSaves();
     if (window.RichImageTools) window.RichImageTools.deselectRichImage();
-    if (target !== 'home' && !currentOuId) {
-        const ous = await MindGraphDB.getAllOUs();
-        if (ous.length > 0) { currentOuId = ous[0].id; currentOuRecord = MigrationEngine.normalizeOU(ous[0], 0); }
-        else target = 'home';
+
+    if (target !== 'home') {
+        const wantOuId = st.ouId || currentOuId;
+        if (wantOuId) {
+            const raw = await MindGraphDB.getOU(wantOuId);
+            if (raw) {
+                currentOuId = raw.id;
+                currentOuRecord = MigrationEngine.normalizeOU(raw, raw.order ?? 0);
+            }
+        }
+        if (!currentOuId) {
+            const ous = await MindGraphDB.getAllOUs();
+            if (ous.length > 0) {
+                currentOuId = ous[0].id;
+                currentOuRecord = MigrationEngine.normalizeOU(ous[0], 0);
+            } else {
+                target = 'home';
+            }
+        }
     }
+
     activeSectionName = target;
     valid.forEach((s) => document.getElementById(s + '-view')?.classList.toggle('active-section', s === target));
-    if (pushHash) {
-        const h = target === 'home' ? '#home' : `#${target}/${encodeURIComponent(currentOuId)}`;
+
+    if (pushBrowserHash) {
+        const h = encodeStateHash(Object.assign({}, st, { view: target, ouId: currentOuId }));
         if (location.hash !== h) history.pushState(null, '', h);
     }
-    if (target === 'home') { HomePortal.toggleEditMode('ou', false); await HomePortal.reloadOUs(); }
-    else if (target === 'ou-hub') { HomePortal.toggleEditMode('home', false); const l = await MindGraphDB.getOU(currentOuId); if (l) currentOuRecord = MigrationEngine.normalizeOU(l, l.order ?? 0); await HomePortal.renderOUHub(currentOuRecord); }
-    else if (target === 'mindgraph') await loadMindgraphForOU(currentOuId);
-    else if (target === 'mindflow') await Mindflow.onEnter(currentOuId);
-    else if (target === 'cometolive') await ComeToLive.onEnter(currentOuId);
-    else if (target === 'lorenet') await LorenetModule.onEnter(currentOuId);
+
+    if (target === 'home') {
+        HomePortal.toggleEditMode('ou', false);
+        await HomePortal.reloadOUs();
+    } else if (target === 'ou-hub') {
+        HomePortal.toggleEditMode('home', false);
+        if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(currentOuId);
+        const l = await MindGraphDB.getOU(currentOuId);
+        if (l) currentOuRecord = MigrationEngine.normalizeOU(l, l.order ?? 0);
+        await HomePortal.renderOUHub(currentOuRecord);
+    } else if (target === 'mindgraph') {
+        await window.restoreMindgraphNavState(Object.assign({}, st, { ouId: currentOuId }));
+    } else if (target === 'mindflow') {
+        await Mindflow.restoreNavState(Object.assign({}, st, { ouId: currentOuId }));
+    } else if (target === 'cometolive') {
+        await ComeToLive.restoreNavState(Object.assign({}, st, { ouId: currentOuId }));
+    } else if (target === 'lorenet') {
+        await LorenetModule.onEnter(currentOuId);
+    }
 }
 
-window.addEventListener('hashchange', async () => { await applyHashRoute(); });
+async function navigateToState(st, recordPrev = true) {
+    if (recordPrev) pushCurrentStateToHistory();
+    isRestoringNav = true;
+    try {
+        await restoreRouteState(st, true);
+    } finally {
+        isRestoringNav = false;
+    }
+}
+window.navigateToState = navigateToState;
+
+async function openOU(ouId, recordPrev = true) {
+    await navigateToState({ view: 'ou-hub', ouId }, recordPrev);
+}
+window.openOU = openOU;
+
+async function navigateTo(sectionName, recordPrev = true) {
+    await navigateToState({ view: sectionName, ouId: currentOuId }, recordPrev);
+}
+window.navigateTo = navigateTo;
+
+async function goBack() {
+    if (navHistory.length > 0) {
+        const prev = navHistory.pop();
+        isRestoringNav = true;
+        try {
+            await restoreRouteState(prev, true);
+        } finally {
+            isRestoringNav = false;
+        }
+        return;
+    }
+    // Fallback an toàn khi không còn lịch sử (mới mở trang trực tiếp)
+    if (activeSectionName === 'mindgraph' && document.getElementById('workspace-view')?.style.display === 'flex') {
+        await backToDashboard();
+    } else if (activeSectionName === 'mindflow' && window.Mindflow?.getSubView() !== 'landing') {
+        await Mindflow.switchSubView('landing', true);
+    } else if (activeSectionName !== 'home' && activeSectionName !== 'ou-hub') {
+        await navigateToState({ view: 'ou-hub', ouId: currentOuId }, false);
+    } else if (activeSectionName === 'ou-hub') {
+        await navigateToState({ view: 'home' }, false);
+    }
+}
+window.goBack = goBack;
+
+window.addEventListener('popstate', async () => {
+    if (navHistory.length > 0) {
+        const prev = navHistory.pop();
+        isRestoringNav = true;
+        try { await restoreRouteState(prev, false); }
+        finally { isRestoringNav = false; }
+    } else {
+        await applyHashRoute();
+    }
+});
+
 async function applyHashRoute() {
-    const [sec, enc] = (location.hash || '#home').replace(/^#/, '').split('/');
-    if (enc) { const rec = await MindGraphDB.getOU(decodeURIComponent(enc)); if (rec) { currentOuId = rec.id; currentOuRecord = MigrationEngine.normalizeOU(rec, rec.order ?? 0); } }
-    await navigateTo(sec || 'home', false);
+    const parts = (location.hash || '#home').replace(/^#/, '').split('/').map((p) => decodeURIComponent(p || ''));
+    const view = parts[0] || 'home';
+    const ouId = parts[1] || null;
+    const sub = parts[2] || null;
+    const itemId = parts[3] || null;
+    const st = { view, ouId };
+    if (view === 'mindflow' && sub) {
+        st.sub = sub;
+        if (sub === 'theme' && itemId) st.themeId = itemId;
+    } else if (view === 'mindgraph' && sub) {
+        st.sub = sub;
+        if (sub === 'workspace' && itemId) st.fileId = itemId;
+    } else if (view === 'cometolive' && sub) {
+        st.docId = sub;
+    }
+    isRestoringNav = true;
+    try { await restoreRouteState(st, false); }
+    finally { isRestoringNav = false; }
 }
 
 let pendingImportExpectedScope = 'any';
@@ -364,6 +511,72 @@ function closeHeaderMenu() {
 }
 window.closeHeaderMenu = closeHeaderMenu;
 
+
+/* ==============================================
+   CHẾ ĐỘ GÕ NHANH (PLAIN-TEXT TEXTAREA CHO ĐIỆN THOẠI)
+   Bảo toàn ảnh bằng token [[IMG:mediaId|width]] để không mất ảnh khi chuyển qua lại
+   ============================================== */
+let fastTypingMode = false;
+window.isFastTypingMode = () => fastTypingMode;
+
+function htmlToFastText(html) {
+    if (!html) return '';
+    // Giữ lại ảnh dưới dạng mã [[IMG:mediaId|width%]] trước khi tách văn bản thuần
+    let s = String(html).replace(/<img\b[^>]*>/gi, (tag) => {
+        const mid = tag.match(/data-media-id=["']([^"']+)["']/i)?.[1]
+            || tag.match(/src=["']media:\/\/([^"']+)["']/i)?.[1];
+        if (!mid) return '';
+        const w = tag.match(/width\s*:\s*([0-9]+%)/i)?.[1] || '80%';
+        return `\n[[IMG:${mid}|${w}]]\n`;
+    });
+    s = s.replace(/<br\s*\/?>/gi, '\n')
+         .replace(/<\/(p|div|h1|h2|h3|h4|li|blockquote)>/gi, '\n')
+         .replace(/<[^>]+>/g, '');
+    const ta = document.createElement('textarea');
+    ta.innerHTML = s;
+    return ta.value.replace(/\n{3,}/g, '\n\n').trim();
+}
+window.htmlToFastText = htmlToFastText;
+
+function fastTextToHtml(text) {
+    if (!text) return '';
+    const lines = String(text).replace(/\r\n/g, '\n').split('\n');
+    return lines.map((line) => {
+        const trimmed = line.trim();
+        const imgMatch = trimmed.match(/^\[\[IMG:([a-zA-Z0-9_-]+)(?:\|([0-9]+%))?\]\]$/);
+        if (imgMatch) {
+            const mid = imgMatch[1], w = imgMatch[2] || '80%';
+            return `<p><img src="media://${mid}" data-media-id="${mid}" style="width:${w}; max-width:100%; display:block; margin:8px auto;" alt="image"></p>`;
+        }
+        return `<p>${line ? escapeHtml(line) : '<br>'}</p>`;
+    }).join('');
+}
+window.fastTextToHtml = fastTextToHtml;
+
+function applyFastTypingBodyClass(enabled) {
+    fastTypingMode = Boolean(enabled);
+    document.body.classList.toggle('fast-typing-mode', fastTypingMode);
+}
+
+async function toggleFastTypingMode() {
+    await flushPendingSaves();
+    applyFastTypingBodyClass(!fastTypingMode);
+    await MindGraphDB.setSetting('fastTypingMode', fastTypingMode);
+    if (window.ComeToLive?.applyFastModeChange) await ComeToLive.applyFastModeChange();
+    if (window.Mindflow?.applyFastModeChange) await Mindflow.applyFastModeChange();
+    if (typeof window.syncMindgraphFastTextarea === 'function') window.syncMindgraphFastTextarea();
+    showToast(fastTypingMode
+        ? '⚡ Đã BẬT Chế độ Gõ Nhanh (Textarea gốc — tối ưu điện thoại)'
+        : '✨ Đã chuyển về Chế độ Soạn thảo Định dạng (Rich Text)');
+}
+window.toggleFastTypingMode = toggleFastTypingMode;
+
+// Tự động xả lưu ngay khi chuyển app / khóa màn hình (an toàn tuyệt đối với debounce 2.5s)
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingSaves();
+});
+window.addEventListener('pagehide', () => { flushPendingSaves(); });
+
 function openHeaderMenu(btnEl, context) {
     const pop = document.getElementById('global-header-menu');
     if (!pop) return;
@@ -373,7 +586,8 @@ function openHeaderMenu(btnEl, context) {
     }
     pop.dataset.ctx = context;
 
-    const spellItem = `<button onclick="closeHeaderMenu(); toggleSpellcheckSetting()">🔤 Kiểm tra chính tả: <b>${spellcheckEnabled ? 'Bật' : 'Tắt (Mượt)'}</b></button>`;
+    const fastItem = `<button onclick="closeHeaderMenu(); toggleFastTypingMode()">⚡ Gõ nhanh (Textarea): <b>${fastTypingMode ? 'Bật' : 'Tắt'}</b></button>`;
+    const spellItem = `<button onclick="closeHeaderMenu(); toggleSpellcheckSetting()">🔤 Chính tả trình duyệt: <b>${spellcheckEnabled ? 'Bật' : 'Tắt'}</b></button>`;
     const abbrItem = `<button onclick="closeHeaderMenu(); Abbreviations.open()">⌨️ Bảng Viết Tắt (Toàn web)</button>`;
     const dictItem = `<button onclick="closeHeaderMenu(); ThemeDictionary.open()">📚 Từ điển Theme (OU này)</button>`;
     const storageItem = `<button onclick="closeHeaderMenu(); openStorageModal()">💾 Quản lý Bộ nhớ (GC)</button>`;
@@ -390,6 +604,7 @@ function openHeaderMenu(btnEl, context) {
             ${abbrItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('full-web')">📦 Sao lưu / Khôi phục</button>
             ${storageItem}
+            ${fastItem}
             ${spellItem}
         `;
     } else if (context === 'ou-hub') {
@@ -402,6 +617,7 @@ function openHeaderMenu(btnEl, context) {
             ${abbrItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-ou')">📦 Sao lưu / Khôi phục OU</button>
             ${storageItem}
+            ${fastItem}
             ${spellItem}
             ${sep}
             ${homeItem}
@@ -417,61 +633,140 @@ function openHeaderMenu(btnEl, context) {
             ${inWs ? `
                 ${sep}
                 <button onclick="closeHeaderMenu(); manageBackground('graphBg')">🖼 Ảnh nền Bảng vẽ</button>
-                <button onclick="closeHeaderMenu(); manageBackground('editorBg')">🖼 Ảnh nền Khung soạn thảo</button>
-                <button onclick="closeHeaderMenu(); formatEditorContent(false)">✨ Áp dụng Ghi chú Từ khóa</button>
+                <button onclick="closeHeaderMenu(); manageBackground('editorBg')">🖼 Ảnh nền Soạn thảo</button>
+                <button onclick="closeHeaderMenu(); formatEditorContent(false)">✨ Quét Từ điển Theme</button>
             ` : ''}
             ${sep}
             ${dictItem}
             ${abbrItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindgraph')">📦 Sao lưu / Khôi phục</button>
             ${storageItem}
+            ${fastItem}
             ${spellItem}
             ${sep}
             ${homeItem}
         `;
     } else if (context === 'cometolive') {
         html = `
+            <button onclick="closeHeaderMenu(); ComeToLive.toggleFormatToolbar()">✍️ Ẩn/Hiện thanh định dạng</button>
             <button onclick="closeHeaderMenu(); ComeToLive.triggerImportFile()">⬆ Nhập file (.docx / .txt)</button>
             <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('docx')">⬇ Xuất Word (.docx)</button>
             <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('txt')">⬇ Xuất văn bản (.txt)</button>
             <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('pdf')">⬇ In / Lưu PDF (.pdf)</button>
-            <button onclick="closeHeaderMenu(); ComeToLive.applyGlossaryKeywords()">✨ Áp dụng Ghi chú Từ khóa</button>
+            <button onclick="closeHeaderMenu(); ComeToLive.applyGlossaryKeywords()">✨ Quét Từ điển Theme</button>
             ${sep}
             <button onclick="closeHeaderMenu(); ComeToLive.openBgPicker()">🎨 Màu nền Come to live</button>
             ${dictItem}
             ${abbrItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-cometolive')">📦 Sao lưu / Khôi phục</button>
             ${storageItem}
+            ${fastItem}
             ${spellItem}
             ${sep}
             ${homeItem}
         `;
     } else if (context === 'mindflow') {
         const sub = window.Mindflow ? Mindflow.getSubView() : 'landing';
-        html = `
-            <button onclick="closeHeaderMenu(); Mindflow.switchSubView('landing')">📌 Tổng quan Mindflow</button>
-            <button onclick="closeHeaderMenu(); Mindflow.switchSubView('flow')">💬 Mở Rootflow</button>
-            <button onclick="closeHeaderMenu(); Mindflow.switchSubView('theme')">🏷 Mở Theme &amp; Core</button>
-            ${sep}
-            ${sub === 'flow' ? `<button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('flowAppearance')">🎨 Giao diện Rootflow</button>` : ''}
-            ${sub === 'theme' ? `
+        if (sub === 'flow') {
+            const zFlow = Mindflow.getPaneZoom('flowAppearance');
+            html = `
+                <button onclick="closeHeaderMenu(); Mindflow.toggleFilterBar('flow')">🔍 Lọc theo Năm / Tháng / Ngày</button>
+                <div class="hm-zoom-row">
+                    <span>🔎 Cỡ chữ Rootflow</span>
+                    <div class="hm-zoom-btns">
+                        <button onclick="Mindflow.changeZoom('flowAppearance', -10); this.nextElementSibling.innerText = Mindflow.getPaneZoom('flowAppearance') + '%'">-</button>
+                        <span onclick="Mindflow.resetZoom('flowAppearance'); this.innerText='100%'">${zFlow}%</span>
+                        <button onclick="Mindflow.changeZoom('flowAppearance', 10); this.previousElementSibling.innerText = Mindflow.getPaneZoom('flowAppearance') + '%'">+</button>
+                    </div>
+                </div>
+                <button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('flowAppearance')">🎨 Giao diện Rootflow</button>
+                ${sep}
+                <button onclick="closeHeaderMenu(); Mindflow.switchSubView('theme')">🏷 Chuyển sang Theme</button>
+                <button onclick="closeHeaderMenu(); Mindflow.switchSubView('landing')">📌 Tổng quan Mindflow</button>
+                ${sep}
+                ${dictItem}
+                ${abbrItem}
+                <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
+                ${storageItem}
+                ${fastItem}
+                ${spellItem}
+                ${sep}
+                ${homeItem}
+            `;
+        } else if (sub === 'theme') {
+            const st = Mindflow.getPaneCollapseStates();
+            const zTf = Mindflow.getPaneZoom('themeFlowAppearance');
+            const zCore = Mindflow.getPaneZoom('themeCoreAppearance');
+            html = `
+                <div class="hm-section-label">🏷 Quản lý Theme</div>
+                <button onclick="closeHeaderMenu(); Mindflow.createTheme()">➕ Tạo Theme mới</button>
+                ${!st.isSysTheme ? `
+                    <button onclick="closeHeaderMenu(); Mindflow.renameCurrentTheme()">✏️ Đổi tên Theme này</button>
+                    <button style="color:#ef4444;" onclick="closeHeaderMenu(); Mindflow.deleteCurrentTheme()">🗑 Xóa Theme này</button>
+                ` : ''}
+                ${sep}
+                <div class="hm-section-label">📐 Bố cục Theme Flow &amp; Core</div>
+                <button onclick="closeHeaderMenu(); Mindflow.toggleThemePane('flow', ${st.flowCollapsed ? 'true' : 'false'})">${st.flowCollapsed ? '👁 Mở lại Theme Flow' : '◀ Thu gọn Theme Flow'}</button>
+                <button onclick="closeHeaderMenu(); Mindflow.toggleThemePane('core', ${st.coreCollapsed ? 'true' : 'false'})">${st.coreCollapsed ? '👁 Mở lại Core' : '▶ Thu gọn Core'}</button>
+                <button onclick="closeHeaderMenu(); Mindflow.resetThemeSplit50()">◫ Chia đều 50 / 50</button>
+                ${sep}
+                <div class="hm-section-label">🌊 Tùy chọn Theme Flow</div>
+                <button onclick="closeHeaderMenu(); Mindflow.toggleFilterBar('theme')">🔍 Lọc Năm / Tháng / Ngày</button>
+                <div class="hm-zoom-row">
+                    <span>🔎 Cỡ chữ Flow</span>
+                    <div class="hm-zoom-btns">
+                        <button onclick="Mindflow.changeZoom('themeFlowAppearance', -10); this.nextElementSibling.innerText = Mindflow.getPaneZoom('themeFlowAppearance') + '%'">-</button>
+                        <span onclick="Mindflow.resetZoom('themeFlowAppearance'); this.innerText='100%'">${zTf}%</span>
+                        <button onclick="Mindflow.changeZoom('themeFlowAppearance', 10); this.previousElementSibling.innerText = Mindflow.getPaneZoom('themeFlowAppearance') + '%'">+</button>
+                    </div>
+                </div>
                 <button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('themeFlowAppearance')">🎨 Giao diện Theme Flow</button>
+                ${sep}
+                <div class="hm-section-label">📝 Tùy chọn Core</div>
+                <button onclick="closeHeaderMenu(); Mindflow.openCoreMetaModal()">🏷 Tiêu đề Core &amp; Từ đồng nghĩa</button>
+                <button onclick="closeHeaderMenu(); Mindflow.toggleCoreFormatBar()">✍️ Ẩn/Hiện thanh định dạng (B/I/U)</button>
+                <div class="hm-zoom-row">
+                    <span>🔎 Cỡ chữ Core</span>
+                    <div class="hm-zoom-btns">
+                        <button onclick="Mindflow.changeZoom('themeCoreAppearance', -10); this.nextElementSibling.innerText = Mindflow.getPaneZoom('themeCoreAppearance') + '%'">-</button>
+                        <span onclick="Mindflow.resetZoom('themeCoreAppearance'); this.innerText='100%'">${zCore}%</span>
+                        <button onclick="Mindflow.changeZoom('themeCoreAppearance', 10); this.previousElementSibling.innerText = Mindflow.getPaneZoom('themeCoreAppearance') + '%'">+</button>
+                    </div>
+                </div>
                 <button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('themeCoreAppearance')">🎨 Giao diện Core</button>
                 <button onclick="closeHeaderMenu(); Mindflow.triggerImportCore()">⬆ Nhập file vào Core</button>
                 <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('docx')">⬇ Xuất Core (.docx)</button>
                 <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('txt')">⬇ Xuất Core (.txt)</button>
                 <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('pdf')">⬇ Xuất Core (.pdf)</button>
-                <button onclick="closeHeaderMenu(); Mindflow.coreApplyKeywords()">✨ Áp dụng Ghi chú Từ khóa (Core)</button>
-            ` : ''}
-            ${sep}
-            ${dictItem}
-            ${abbrItem}
-            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
-            ${storageItem}
-            ${spellItem}
-            ${sep}
-            ${homeItem}
-        `;
+                <button onclick="closeHeaderMenu(); Mindflow.coreApplyKeywords()">✨ Quét Từ điển (Description)</button>
+                ${sep}
+                <button onclick="closeHeaderMenu(); Mindflow.switchSubView('flow')">💬 Chuyển sang Rootflow</button>
+                <button onclick="closeHeaderMenu(); Mindflow.switchSubView('landing')">📌 Tổng quan Mindflow</button>
+                ${sep}
+                ${dictItem}
+                ${abbrItem}
+                <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
+                ${storageItem}
+                ${fastItem}
+                ${spellItem}
+                ${sep}
+                ${homeItem}
+            `;
+        } else {
+            html = `
+                <button onclick="closeHeaderMenu(); Mindflow.switchSubView('flow')">💬 Mở Rootflow</button>
+                <button onclick="closeHeaderMenu(); Mindflow.switchSubView('theme')">🏷 Mở Theme &amp; Core</button>
+                ${sep}
+                ${dictItem}
+                ${abbrItem}
+                <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
+                ${storageItem}
+                ${fastItem}
+                ${spellItem}
+                ${sep}
+                ${homeItem}
+            `;
+        }
     } else if (context === 'lorenet') {
         html = `
             <button onclick="closeHeaderMenu(); LorenetModule.openBgPicker()">🎨 Màu nền Lorenet</button>
@@ -480,6 +775,7 @@ function openHeaderMenu(btnEl, context) {
             ${abbrItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-lorenet')">📦 Sao lưu / Khôi phục</button>
             ${storageItem}
+            ${fastItem}
             ${spellItem}
             ${sep}
             ${homeItem}
@@ -489,13 +785,14 @@ function openHeaderMenu(btnEl, context) {
     pop.innerHTML = html;
     pop.style.display = 'flex';
     const rect = btnEl.getBoundingClientRect();
-    const mw = Math.min(265, window.innerWidth - 16);
+    const mw = Math.min(275, window.innerWidth - 16);
     pop.style.width = mw + 'px';
     const left = Math.max(8, Math.min(rect.right - mw, window.innerWidth - mw - 8));
-    const top = Math.min(rect.bottom + 6, window.innerHeight - Math.min(pop.scrollHeight, window.innerHeight * 0.78) - 8);
+    const top = Math.min(rect.bottom + 6, window.innerHeight - Math.min(pop.scrollHeight, window.innerHeight * 0.8) - 8);
     pop.style.left = left + 'px';
     pop.style.top = Math.max(8, top) + 'px';
 }
+
 window.openHeaderMenu = openHeaderMenu;
 document.addEventListener('click', (e) => {
     const pop = document.getElementById('global-header-menu');
@@ -511,6 +808,7 @@ async function bootApp() {
         await ensureInitialOUsAndMigration();
         await Abbreviations.load();
         applySpellcheckSetting(await MindGraphDB.getSetting('spellcheckEnabled', false));
+        applyFastTypingBodyClass(await MindGraphDB.getSetting('fastTypingMode', false));
         await HomePortal.load();
         await applyHashRoute();
     } catch (err) { openModalAlert('Không thể khởi tạo IndexedDB: ' + err.message + '\nHãy mở cửa sổ thường qua localhost hoặc HTTPS.'); }

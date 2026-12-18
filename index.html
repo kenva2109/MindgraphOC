@@ -61,7 +61,7 @@
 
         <header class="compact-header portal-compact-topbar">
             <div class="ch-left">
-                <button class="home-glass-btn ch-icon-btn" onclick="navigateTo('home')" title="Quay về Trang chủ">←</button>
+                <button class="home-glass-btn ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
                 <button id="btn-ou-edit-done" class="home-glass-btn edit-active" style="display:none;" onclick="HomePortal.toggleEditMode('ou', false)">✅ Xong</button>
             </div>
             <div class="ch-right">
@@ -92,7 +92,7 @@
     <section id="mindgraph-view" class="app-section">
         <header id="app-header" class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="mindgraphBack()" title="Quay lại">←</button>
+                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
                 <img id="web-avatar" src="" alt="Logo" title="Ảnh đại diện Mindgraph" onclick="manageBackground('webAvatar')">
                 <h2 id="web-title" class="ch-title" style="cursor:pointer;" onclick="changeWebTitle()">Mindgraph</h2>
                 <span id="mg-ou-badge" class="ou-badge"></span>
@@ -198,7 +198,8 @@
                         <button class="btn-glossary" style="padding:4px 8px; font-size:12px;" onclick="formatEditorContent(false)" title="Quét &amp; liên kết Từ điển Theme của OU này">✨ Từ điển</button>
                         <button onclick="selectConnectedFromEditor()" class="btn-action" style="padding:4px 8px; font-size:12px;">🔗 Cụm</button>
                     </div>
-                    <div id="rte-content" class="custom-scroll" contenteditable="true" spellcheck="false" onfocus="initUndoForText()" onblur="handleEditorBlur()" oninput="handleEditorInput(event)"></div>
+                    <div id="rte-content" class="custom-scroll" contenteditable="true" spellcheck="false" autocorrect="off" onfocus="initUndoForText()" onblur="handleEditorBlur()" oninput="handleEditorInput(event)"></div>
+                    <textarea id="rte-fast-textarea" class="fast-mode-textarea custom-scroll" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Nhập nội dung điểm (Chế độ gõ nhanh)..." onfocus="initUndoForText()" onblur="handleEditorBlur()" oninput="handleEditorInput(event)"></textarea>
                     <div class="links-box">
                         <h4 style="margin:0 0 6px 0; font-size:14px;">🔗 Nối kết:</h4>
                         <div style="display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap;">
@@ -219,7 +220,7 @@
     <section id="cometolive-view" class="app-section">
         <header class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="navigateTo('ou-hub')" title="Quay về OU">←</button>
+                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
                 <button id="ctl-restore-sidebar-btn" class="ch-icon-btn" onclick="ComeToLive.toggleSidebar()" title="Mở / Đóng Thư mục">☰</button>
                 <h2 class="ch-title">✍️ Come to live</h2>
                 <span id="ctl-ou-badge" class="ou-badge"></span>
@@ -261,7 +262,7 @@
                         <input type="text" id="ctl-doc-title" spellcheck="false" placeholder="Tiêu đề tài liệu..." oninput="ComeToLive.scheduleAutoSave()">
                         <span id="ctl-word-count" style="font-size:11.5px; opacity:0.75; white-space:nowrap;">0 từ</span>
                     </div>
-                    <div class="ctl-toolbar">
+                    <div id="ctl-format-toolbar" class="ctl-toolbar">
                         <select onchange="ComeToLive.execCmd('formatBlock', this.value); this.value='';"><option value="">Đoạn</option><option value="P">Thường</option><option value="H1">H1</option><option value="H2">H2</option><option value="H3">H3</option><option value="BLOCKQUOTE">Trích dẫn</option></select>
                         <select onchange="ComeToLive.execCmd('fontName', this.value); this.value='';"><option value="">Font</option><option value="Georgia">Georgia</option><option value="Times New Roman">Times New Roman</option><option value="Arial">Arial</option><option value="Verdana">Verdana</option><option value="Courier New">Courier New</option></select>
                         <select onchange="ComeToLive.execCmd('fontSize', this.value); this.value='';"><option value="">Cỡ</option><option value="2">Nhỏ</option><option value="3">Thường</option><option value="4">Lớn</option><option value="5">Rất lớn</option><option value="6">Cực lớn</option></select>
@@ -272,30 +273,31 @@
                         <button onclick="ComeToLive.execCmd('insertUnorderedList')">•</button><button onclick="ComeToLive.execCmd('insertOrderedList')">1.</button>
                         <button onclick="ComeToLive.insertLink()">🔗</button><button class="btn-action" onclick="ComeToLive.insertImage()">🖼</button>
                     </div>
-                    <div id="ctl-paper-wrap" class="custom-scroll"><div id="ctl-editor" contenteditable="true" spellcheck="false" oninput="ComeToLive.scheduleAutoSave()"></div></div>
+                    <div id="ctl-paper-wrap" class="custom-scroll"><div id="ctl-editor" contenteditable="true" spellcheck="false" autocorrect="off" oninput="ComeToLive.scheduleAutoSave()" onblur="ComeToLive.flushSave()"></div><textarea id="ctl-fast-textarea" class="fast-mode-textarea custom-scroll" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Soạn thảo văn bản (Chế độ gõ nhanh)..." oninput="ComeToLive.scheduleAutoSave()" onblur="ComeToLive.flushSave()"></textarea></div>
                 </div>
             </div>
         </div>
     </section>
 
     <!-- =========================================================
-         VIEW 5: MINDFLOW (1-ROW HEADER: BACK | UNDO/REDO/SAVE(CORE) | ⋮)
+         VIEW 5: MINDFLOW (1 HEADER DUY NHẤT CHO CẢ LANDING / ROOTFLOW / THEME)
          ========================================================= -->
     <section id="mindflow-view" class="app-section">
         <header class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="Mindflow.mindflowBack()" title="Quay lại">←</button>
+                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
                 <h2 id="mf-header-title" class="ch-title">🌊 Mindflow</h2>
+                <select id="mf-theme-select" onchange="Mindflow.openTheme(this.value)" title="Chọn Theme"></select>
                 <span id="mf-ou-badge" class="ou-badge"></span>
             </div>
             <div class="ch-right">
-                <div id="mf-header-core-controls" style="display:none; align-items:center; gap:5px;">
-                    <button class="ch-icon-btn" onclick="Mindflow.coreUndo()" title="Hoàn tác Core">↶</button>
-                    <button class="ch-icon-btn" onclick="Mindflow.coreRedo()" title="Làm lại Core">↷</button>
+                <div id="mf-header-core-controls" style="display:none; align-items:center; gap:4px;">
+                    <button class="ch-icon-btn" onclick="Mindflow.coreUndo()" title="Hoàn tác">↶</button>
+                    <button class="ch-icon-btn" onclick="Mindflow.coreRedo()" title="Làm lại">↷</button>
                     <button class="btn-primary ch-icon-btn" onclick="Mindflow.saveThemeCore(false)" title="Lưu Core">💾</button>
                     <span id="mf-core-save-badge" class="save-badge saved">✓</span>
                 </div>
-                <button class="ch-icon-btn header-more-btn" onclick="openHeaderMenu(this, 'mindflow')" title="Tùy chọn Mindflow">⋮</button>
+                <button class="ch-icon-btn header-more-btn" onclick="openHeaderMenu(this, 'mindflow')" title="Tùy chọn Mindflow / Theme">⋮</button>
             </div>
         </header>
 
@@ -308,30 +310,24 @@
                 </div>
                 <div class="mf-landing-card" onclick="Mindflow.switchSubView('theme')">
                     <div class="mf-landing-icon">🏷</div><h3>Theme</h3>
-                    <p><b>Theme Flow</b> đồng bộ 2 chiều với Rootflow (gửi tin &amp; chỉnh sửa trực tiếp) song song với khung soạn thảo <b>Core</b>.</p>
+                    <p><b>Theme Flow</b> đồng bộ 2 chiều với Rootflow song song với danh sách <b>Component &amp; Description</b> trong Core.</p>
                     <span id="mf-landing-theme-stat" class="module-stat-pill">1 Theme</span>
                 </div>
             </div>
             <div id="mf-landing-notes" class="mf-landing-notes"></div>
         </div>
 
+        <!-- 5.1 ROOTFLOW (KHÔNG CÒN HEADER PHỤ — LỌC & ZOOM NẰM TRONG ⋮) -->
         <div id="mf-flow-view">
-            <div class="mf-pane-bar">
-                <div style="display:flex; align-items:center; gap:6px;">
-                    <span id="mf-flow-count-badge" style="font-size:12px; font-weight:600; opacity:0.8;">0 tin</span>
-                    <button class="mf-mobile-filter-toggle" style="padding:3px 7px; font-size:11px;" onclick="Mindflow.toggleFilterBar('flow')">🔍 Lọc</button>
-                </div>
-                <div id="mf-flow-filter-bar" class="mf-filter-group">
-                    <select id="mf-flow-filter-year" onchange="Mindflow.onTimeFilterChange('flow', 'year', this.value)"><option value="">Tất cả năm</option></select>
+            <div id="mf-flow-filter-wrap" class="mf-ondemand-filter-bar">
+                <div style="display:flex; align-items:center; gap:4px;">
+                    <span id="mf-flow-count-badge" style="font-size:11.5px; font-weight:700; opacity:0.8;">0 tin</span>
+                    <select id="mf-flow-filter-year" onchange="Mindflow.onTimeFilterChange('flow', 'year', this.value)"><option value="">Năm</option></select>
                     <select id="mf-flow-filter-month" disabled onchange="Mindflow.onTimeFilterChange('flow', 'month', this.value)"><option value="">Tháng</option></select>
                     <select id="mf-flow-filter-day" disabled onchange="Mindflow.onTimeFilterChange('flow', 'day', this.value)"><option value="">Ngày</option></select>
-                    <button style="padding:3px 6px; font-size:11px;" onclick="Mindflow.resetTimeFilter('flow')">↺</button>
+                    <button style="padding:3px 6px; font-size:11px;" onclick="Mindflow.resetTimeFilter('flow')" title="Bỏ lọc">↺</button>
                 </div>
-                <div class="mf-zoom-group">
-                    <button onclick="Mindflow.changeZoom('flowAppearance', -10)">-</button>
-                    <span id="mf-flow-zoom-label" class="mf-zoom-label" onclick="Mindflow.resetZoom('flowAppearance')">100%</span>
-                    <button onclick="Mindflow.changeZoom('flowAppearance', 10)">+</button>
-                </div>
+                <button style="padding:2px 7px; font-size:12px;" onclick="Mindflow.toggleFilterBar('flow', false)" title="Đóng thanh lọc">✕</button>
             </div>
             <div id="mf-flow-stage" class="mf-stage">
                 <div id="mf-flow-bg-layer" class="mf-stage-bg"></div><div id="mf-flow-overlay-layer" class="mf-stage-overlay"></div>
@@ -342,39 +338,27 @@
                 <div id="mf-pending-bar" class="mf-pending-bar"></div>
                 <div class="mf-composer-row">
                     <div class="mf-composer-tools"><button onclick="Mindflow.pickComposerImage('flow')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('flow')" title="Tệp">📎</button><button onclick="Mindflow.promptComposerLink('flow')" title="Link">🔗</button></div>
-                    <textarea id="mf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" placeholder="Ghi vào Rootflow..."></textarea>
+                    <textarea id="mf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Ghi vào Rootflow..."></textarea>
                     <button class="btn-primary" onclick="Mindflow.sendMessage('flow')">➤</button>
                 </div>
             </div>
         </div>
 
+        <!-- 5.2 THEME (ZERO EXTRA HEADERS — TẤT CẢ TÙY CHỌN NẰM TRONG ⋮ GÓC TRÊN PHẢI) -->
         <div id="mf-theme-view">
-            <div class="mf-theme-topbar" style="padding:5px 10px;">
-                <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap; width:100%;">
-                    <select id="mf-theme-select" style="flex:1; min-width:130px; padding:5px 8px; border-radius:6px; border:1px solid var(--border); background:var(--bg); color:var(--text);" onchange="Mindflow.openTheme(this.value)"></select>
-                    <button class="btn-primary" style="padding:5px 9px;" onclick="Mindflow.createTheme()">+ Theme</button>
-                    <button id="mf-btn-rename-theme" style="padding:5px 8px;" onclick="Mindflow.renameCurrentTheme()">✏️</button>
-                    <button id="mf-btn-delete-theme" class="btn-danger" style="padding:5px 8px;" onclick="Mindflow.deleteCurrentTheme()">🗑</button>
-                </div>
-            </div>
             <div id="mf-theme-split">
-                <button id="mf-restore-tf-btn" class="mf-collapsed-icon-btn" onclick="Mindflow.toggleThemePane('flow', true)">🌊<span>Theme Flow</span></button>
+                <button id="mf-restore-tf-btn" class="mf-collapsed-icon-btn" onclick="Mindflow.toggleThemePane('flow', true)" title="Mở lại Theme Flow">🌊<span>Flow</span></button>
+
                 <div id="mf-theme-flow-pane">
-                    <div class="mf-pane-bar" style="padding:5px 8px;">
-                        <div style="display:flex; align-items:center; gap:5px;">
-                            <b style="font-size:12px;">🌊 Flow</b><span id="mf-tf-count-badge" style="font-size:11px; opacity:0.75;">0</span>
-                            <button class="mf-mobile-filter-toggle" style="padding:2px 6px; font-size:11px;" onclick="Mindflow.toggleFilterBar('theme')">🔍</button>
-                        </div>
-                        <div id="mf-tf-filter-bar" class="mf-filter-group">
+                    <div id="mf-tf-filter-wrap" class="mf-ondemand-filter-bar">
+                        <div style="display:flex; align-items:center; gap:4px;">
+                            <span id="mf-tf-count-badge" style="font-size:11.5px; font-weight:700; opacity:0.8;">0 tin</span>
                             <select id="mf-tf-filter-year" onchange="Mindflow.onTimeFilterChange('theme', 'year', this.value)"><option value="">Năm</option></select>
                             <select id="mf-tf-filter-month" disabled onchange="Mindflow.onTimeFilterChange('theme', 'month', this.value)"><option value="">Tháng</option></select>
                             <select id="mf-tf-filter-day" disabled onchange="Mindflow.onTimeFilterChange('theme', 'day', this.value)"><option value="">Ngày</option></select>
-                            <button style="padding:2px 5px; font-size:11px;" onclick="Mindflow.resetTimeFilter('theme')">↺</button>
+                            <button style="padding:2px 6px; font-size:11px;" onclick="Mindflow.resetTimeFilter('theme')" title="Bỏ lọc">↺</button>
                         </div>
-                        <div style="display:flex; align-items:center; gap:4px;">
-                            <div class="mf-zoom-group"><button onclick="Mindflow.changeZoom('themeFlowAppearance', -10)">-</button><span id="mf-tf-zoom-label" class="mf-zoom-label" onclick="Mindflow.resetZoom('themeFlowAppearance')">100%</span><button onclick="Mindflow.changeZoom('themeFlowAppearance', 10)">+</button></div>
-                            <button style="padding:3px 6px;" onclick="Mindflow.toggleThemePane('flow', false)" title="Thu gọn Theme Flow">◀</button>
-                        </div>
+                        <button style="padding:2px 7px; font-size:12px;" onclick="Mindflow.toggleFilterBar('theme', false)" title="Đóng thanh lọc">✕</button>
                     </div>
                     <div id="mf-tf-stage" class="mf-stage">
                         <div id="mf-tf-bg-layer" class="mf-stage-bg"></div><div id="mf-tf-overlay-layer" class="mf-stage-overlay"></div>
@@ -385,48 +369,39 @@
                         <div id="mf-tf-pending-bar" class="mf-pending-bar"></div>
                         <div class="mf-composer-row">
                             <div class="mf-composer-tools"><button onclick="Mindflow.pickComposerImage('theme')">🖼</button><button onclick="Mindflow.pickComposerFile('theme')">📎</button><button onclick="Mindflow.promptComposerLink('theme')">🔗</button></div>
-                            <textarea id="mf-tf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" placeholder="Gửi vào Theme (đồng bộ Rootflow)..."></textarea>
+                            <textarea id="mf-tf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Gửi vào Theme (đồng bộ Rootflow)..."></textarea>
                             <button class="btn-primary" onclick="Mindflow.sendMessage('theme')">➤</button>
                         </div>
                     </div>
                 </div>
-                <div id="mf-theme-resizer" title="Kéo điều chỉnh tỉ lệ"></div>
+
+                <div id="mf-theme-resizer" title="Kéo điều chỉnh tỉ lệ Theme Flow / Core"></div>
+
                 <div id="mf-theme-core-pane">
-                    <div class="mf-pane-bar" style="padding:5px 8px;">
-                        <div style="display:flex; align-items:center; gap:6px;"><b style="font-size:12px;">📝 Core</b><button class="btn-primary" style="padding:2px 7px; font-size:11px;" onclick="Mindflow.addComponentFromInput()">+ Comp</button></div>
-                        <div style="display:flex; align-items:center; gap:4px;">
-                            <div class="mf-zoom-group"><button onclick="Mindflow.changeZoom('themeCoreAppearance', -10)">-</button><span id="mf-core-zoom-label" class="mf-zoom-label" onclick="Mindflow.resetZoom('themeCoreAppearance')">100%</span><button onclick="Mindflow.changeZoom('themeCoreAppearance', 10)">+</button></div>
-                            <button style="padding:3px 6px;" onclick="Mindflow.toggleThemePane('core', false)" title="Thu gọn Core">▶</button>
-                        </div>
-                    </div>
-                    <div class="ctl-toolbar" style="padding:4px 8px;">
+                    <div id="mf-core-format-bar" class="ctl-toolbar">
                         <button onclick="Mindflow.coreExecCmd('bold')"><b>B</b></button><button onclick="Mindflow.coreExecCmd('italic')"><i>I</i></button><button onclick="Mindflow.coreExecCmd('underline')"><u>U</u></button><button onclick="Mindflow.coreExecCmd('strikeThrough')"><s>S</s></button>
                         <input type="color" onchange="Mindflow.coreExecCmd('foreColor', this.value)" style="width:22px;height:22px;padding:0;border:none;cursor:pointer;">
                         <input type="color" value="#fef08a" onchange="Mindflow.coreExecCmd('hiliteColor', this.value)" style="width:22px;height:22px;padding:0;border:none;cursor:pointer;">
                         <button onclick="Mindflow.coreExecCmd('insertUnorderedList')">•</button><button onclick="Mindflow.coreExecCmd('insertOrderedList')">1.</button>
                         <button onclick="Mindflow.coreInsertLink()">🔗</button><button onclick="Mindflow.coreInsertImage()">🖼</button>
+                        <button onclick="Mindflow.toggleCoreFormatBar(false)" title="Ẩn thanh định dạng">✕</button>
                     </div>
                     <div id="mf-core-stage" class="mf-stage">
                         <div id="mf-core-bg-layer" class="mf-stage-bg"></div><div id="mf-core-overlay-layer" class="mf-stage-overlay"></div>
                         <div id="mf-core-paper-wrap" class="custom-scroll">
                             <div id="mf-core-paper">
-                                <div class="mf-core-head-box">
-                                    <input type="text" id="mf-core-title" spellcheck="false" placeholder="Tiêu đề Core..." oninput="Mindflow.scheduleCoreAutoSave()">
-                                    <div id="mf-core-aliases-row">
-                                        <span>Từ đồng nghĩa (Từ điển):</span>
-                                        <input type="text" id="mf-core-aliases" spellcheck="false" placeholder="VD: tên viết tắt, biệt danh (cách nhau bằng dấu phẩy)" oninput="Mindflow.scheduleCoreAutoSave()">
-                                    </div>
-                                </div>
                                 <div id="mf-core-components-list"></div>
                             </div>
                         </div>
                         <div class="mf-core-add-bar">
-                            <input type="text" id="mf-core-new-comp-input" spellcheck="false" placeholder="Nhập tóm tắt Component mới... (Enter để thêm)">
-                            <button class="btn-primary" onclick="Mindflow.addComponentFromInput()">+ Component</button>
+                            <button style="padding:6px 8px; font-size:12px;" onclick="Mindflow.toggleCoreFormatBar()" title="Bật/Tắt thanh định dạng (B/I/U/Ảnh)">Aa</button>
+                            <input type="text" id="mf-core-new-comp-input" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Thêm Component mới... (Enter)">
+                            <button class="btn-primary" style="padding:6px 10px;" onclick="Mindflow.addComponentFromInput()">+</button>
                         </div>
                     </div>
                 </div>
-                <button id="mf-restore-core-btn" class="mf-collapsed-icon-btn" onclick="Mindflow.toggleThemePane('core', true)">📝<span>Core</span></button>
+
+                <button id="mf-restore-core-btn" class="mf-collapsed-icon-btn" onclick="Mindflow.toggleThemePane('core', true)" title="Mở lại Core">📝<span>Core</span></button>
             </div>
         </div>
     </section>
@@ -437,7 +412,7 @@
     <section id="lorenet-view" class="app-section">
         <header class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="navigateTo('ou-hub')" title="Quay về OU">←</button>
+                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
                 <h2 class="ch-title">🌐 Lorenet</h2>
                 <span id="lorenet-ou-badge" class="ou-badge"></span>
             </div>
@@ -533,6 +508,25 @@
     <div id="home-module-modal" class="modal-wrapper"><div class="modal-box" style="width:440px;"><h3 id="hm-modal-title" class="modal-title">🖼 Biểu tượng Chuyên mục</h3><div style="display:flex; justify-content:center; margin:10px 0;"><div id="hm-icon-preview" style="width:104px; height:104px; border:1px dashed var(--border); border-radius:12px; display:flex; align-items:center; justify-content:center; padding:8px; background:repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%) 50% / 14px 14px;"></div></div><div style="display:flex; gap:8px; justify-content:center; margin-bottom:12px;"><button class="btn-primary" onclick="HomePortal.pickModuleIcon()">⬆ Up ảnh trong suốt</button><button onclick="HomePortal.resetModuleIcon()">↺ Mặc định</button></div><div class="form-group" style="margin-bottom:8px;"><label>Tên hiển thị</label><input type="text" id="hm-label" class="modal-input" style="margin:0;"></div><div class="form-group" style="margin-bottom:8px;"><label>Mô tả ngắn</label><input type="text" id="hm-subtitle" class="modal-input" style="margin:0;"></div><div class="form-row"><div class="form-group"><label>Cỡ icon chung: <b id="hm-size-val">104px</b></label><input type="range" id="hm-size" min="64" max="180" step="4" oninput="document.getElementById('hm-size-val').innerText = this.value + 'px'"></div><div class="form-group" style="max-width:100px;"><label>Màu chữ</label><input type="color" id="hm-label-color" style="width:100%; height:34px; border:none; cursor:pointer;"></div></div><div class="modal-buttons"><button onclick="document.getElementById('home-module-modal').style.display='none'">Hủy</button><button class="btn-primary" onclick="HomePortal.saveModuleModal()">Lưu</button></div></div></div>
 
     <div id="home-note-modal" class="modal-wrapper"><div class="modal-box" style="width:440px;"><h3 id="hn-modal-title" class="modal-title">📝 Chỉnh sửa Ô Ghi chú</h3><div class="form-group" style="margin-bottom:8px;"><label>Tiêu đề</label><input type="text" id="hn-title" class="modal-input" style="margin:0;"></div><div class="form-group" style="margin-bottom:8px;"><label>Nội dung</label><textarea id="hn-content" class="modal-input" rows="4" style="margin:0;"></textarea></div><div class="form-group"><label>Căn lề</label><select id="hn-align" class="modal-input" style="margin:0;"><option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option></select></div><div class="modal-buttons"><button onclick="document.getElementById('home-note-modal').style.display='none'">Hủy</button><button class="btn-primary" onclick="HomePortal.saveNoteModal()">Lưu</button></div></div></div>
+
+    
+    <div id="mf-core-meta-modal" class="modal-wrapper">
+        <div class="modal-box" style="width:440px;">
+            <h3 class="modal-title">🏷 Tiêu đề Core &amp; Từ đồng nghĩa</h3>
+            <div class="form-group" style="margin-bottom:10px;">
+                <label>Tiêu đề khi xuất file Core (.docx / .txt / .pdf)</label>
+                <input type="text" id="mf-cm-title" class="modal-input" style="margin:0;">
+            </div>
+            <div id="mf-cm-aliases-group" class="form-group" style="margin-bottom:10px;">
+                <label>Từ đồng nghĩa / Biệt danh cho Từ điển Theme (cách nhau bằng dấu phẩy)</label>
+                <input type="text" id="mf-cm-aliases" class="modal-input" style="margin:0;" placeholder="VD: biệt danh, tên viết tắt...">
+            </div>
+            <div class="modal-buttons">
+                <button onclick="document.getElementById('mf-core-meta-modal').style.display='none'">Hủy</button>
+                <button class="btn-primary" onclick="Mindflow.saveCoreMetaModal()">Lưu</button>
+            </div>
+        </div>
+    </div>
 
     <div id="mf-landing-note-modal" class="modal-wrapper"><div class="modal-box" style="width:420px;"><h3 class="modal-title">📝 Sửa Ghi chú Mindflow</h3><div class="form-group" style="margin-bottom:8px;"><label>Tiêu đề</label><input type="text" id="mf-ln-title" class="modal-input" style="margin:0;"></div><div class="form-group"><label>Nội dung</label><textarea id="mf-ln-content" class="modal-input" rows="4" style="margin:0;"></textarea></div><div class="modal-buttons"><button onclick="document.getElementById('mf-landing-note-modal').style.display='none'">Hủy</button><button class="btn-primary" onclick="Mindflow.saveLandingNoteModal()">Lưu</button></div></div></div>
 

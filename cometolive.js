@@ -137,16 +137,19 @@
 
     let wordCountTimer = null;
     function updateWordCount() {
-        const el = document.getElementById('ctl-editor'), counter = document.getElementById('ctl-word-count');
-        if (!el || !counter) return;
-        // Dùng textContent thay vì innerText để KHÔNG gây forced layout reflow trên mỗi phím gõ!
-        const text = (el.textContent || '').trim();
-        counter.innerText = `${text ? text.split(/\s+/).length : 0} từ · ${text.length} ký tự`;
+        const fast = Boolean(global.isFastTypingMode && global.isFastTypingMode());
+        const ta = document.getElementById('ctl-fast-textarea');
+        const el = document.getElementById('ctl-editor');
+        const counter = document.getElementById('ctl-word-count');
+        if (!counter) return;
+        const raw = (fast && ta && ta.style.display !== 'none') ? (ta.value || '') : (el?.textContent || '');
+        const text = raw.trim();
+        counter.textContent = `${text ? text.split(/\s+/).length : 0} từ`;
     }
 
     function scheduleWordCount() {
         if (wordCountTimer) clearTimeout(wordCountTimer);
-        wordCountTimer = setTimeout(updateWordCount, 480);
+        wordCountTimer = setTimeout(updateWordCount, 850);
     }
 
     function scheduleAutoSave() {
@@ -154,7 +157,7 @@
         if (!isDirty) setSaveBadge(true);
         scheduleWordCount();
         if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => saveCurrentDoc(true), 900);
+        saveTimer = setTimeout(() => saveCurrentDoc(true), 2500);
     }
 
     async function flushSave() { if (activeDocId && isDirty) await saveCurrentDoc(true); }
@@ -266,14 +269,52 @@
             await MindGraphDB.putCtlDoc(doc); ctlDocs.push(doc); renderFolderList(); renderDocList(); await openDoc(doc.id);
         });
     }
-    async function openDoc(docId) {
+    function syncFastEditorUI(rawHtml = null) {
+        const rte = document.getElementById('ctl-editor');
+        const ta = document.getElementById('ctl-fast-textarea');
+        const bar = document.getElementById('ctl-format-toolbar');
+        if (!rte || !ta) return;
+        const fast = Boolean(global.isFastTypingMode && global.isFastTypingMode());
+        if (fast) {
+            const doc = ctlDocs.find((x) => x.id === activeDocId);
+            const html = rawHtml !== null ? rawHtml : (doc ? doc.content : global.serializeEditorHTML(rte.innerHTML));
+            ta.value = global.htmlToFastText ? global.htmlToFastText(html) : (rte.textContent || '');
+            rte.style.display = 'none';
+            ta.style.display = 'block';
+            if (bar) bar.style.display = 'none';
+        } else {
+            ta.style.display = 'none';
+            rte.style.display = 'block';
+            if (bar && bar.dataset.userHidden !== '1') bar.style.display = 'flex';
+        }
+    }
+
+    async function applyFastModeChange() {
+        if (!activeDocId) return;
+        await saveCurrentDoc(true);
+        const doc = ctlDocs.find((x) => x.id === activeDocId);
+        if (!doc) return;
+        if (!global.isFastTypingMode?.()) {
+            document.getElementById('ctl-editor').innerHTML = await global.hydrateEditorHTML(doc.content || '');
+        }
+        syncFastEditorUI(doc.content || '');
+        updateWordCount();
+    }
+
+    async function openDoc(docId, fromHistory = false) {
+        if (!fromHistory && activeDocId && activeDocId !== docId && typeof global.pushCurrentStateToHistory === 'function') {
+            global.pushCurrentStateToHistory();
+        }
         await flushSave(); deselectRichImage();
         const doc = await MindGraphDB.getCtlDoc(docId); if (!doc) return;
         activeDocId = doc.id;
         document.getElementById('ctl-editor-empty').style.display = 'none';
         document.getElementById('ctl-editor-active').style.display = 'flex';
         document.getElementById('ctl-doc-title').value = doc.title || '';
-        document.getElementById('ctl-editor').innerHTML = await global.hydrateEditorHTML(doc.content || '');
+        if (!global.isFastTypingMode?.()) {
+            document.getElementById('ctl-editor').innerHTML = await global.hydrateEditorHTML(doc.content || '');
+        }
+        syncFastEditorUI(doc.content || '');
         setSaveBadge(false); updateWordCount(); renderDocList();
         if (window.innerWidth <= 860) toggleSidebar(false);
     }
@@ -281,10 +322,22 @@
         if (!activeDocId) return;
         if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
         const doc = ctlDocs.find((x) => x.id === activeDocId); if (!doc) return;
-        doc.title = document.getElementById('ctl-doc-title').value.trim() || 'Chưa đặt tên';
-        doc.content = global.serializeEditorHTML(document.getElementById('ctl-editor').innerHTML);
+        const newTitle = document.getElementById('ctl-doc-title').value.trim() || 'Chưa đặt tên';
+        const titleChanged = newTitle !== doc.title;
+        doc.title = newTitle;
+
+        const fast = Boolean(global.isFastTypingMode && global.isFastTypingMode());
+        const ta = document.getElementById('ctl-fast-textarea');
+        if (fast && ta && ta.style.display !== 'none') {
+            doc.content = global.fastTextToHtml(ta.value);
+        } else {
+            doc.content = global.serializeEditorHTML(document.getElementById('ctl-editor').innerHTML);
+        }
         doc.updatedAt = Date.now();
-        await MindGraphDB.putCtlDoc(doc); setSaveBadge(false); renderDocList();
+        await MindGraphDB.putCtlDoc(doc);
+        setSaveBadge(false);
+        // CHỈ vẽ lại danh sách tài liệu khi đổi tên hoặc bấm Lưu thủ công — không rebuild DOM khi đang gõ!
+        if (!silent || titleChanged) renderDocList();
         if (!silent) global.showToast('Đã lưu tài liệu!');
     }
     function deleteDoc(docId) {
@@ -317,7 +370,8 @@
         if (!activeDocId) { global.openModalAlert('Hãy mở một tài liệu trước khi xuất file.'); return; }
         await saveCurrentDoc(true);
         const title = document.getElementById('ctl-doc-title').value.trim() || 'Tai_lieu';
-        const html = global.serializeEditorHTML(document.getElementById('ctl-editor').innerHTML);
+        const docObj = ctlDocs.find((x) => x.id === activeDocId);
+        const html = docObj ? (docObj.content || '') : global.serializeEditorHTML(document.getElementById('ctl-editor').innerHTML);
         try {
             if (format === 'docx') { global.showToast('Đang xuất .docx...'); await DocxUtils.exportDocx(title, html); global.showToast('Đã xuất .docx!'); }
             else if (format === 'txt') { DocxUtils.exportTxt(title, html); global.showToast('Đã xuất .txt!'); }
@@ -412,5 +466,31 @@
         }
     }
 
-    global.ComeToLive = { onEnter, flushSave, selectFolder, createFolder, renameFolder, deleteFolder, createDoc, openDoc, saveCurrentDoc, deleteDoc, scheduleAutoSave, execCmd, undo, redo, applyGlossaryKeywords, openBgPicker, insertLink, insertImage, exportCurrent, triggerImportFile, handleImportFile, toggleSidebar };
+    
+    function toggleFormatToolbar() {
+        const bar = document.getElementById('ctl-format-toolbar');
+        if (!bar) return;
+        const hidden = bar.style.display === 'none';
+        bar.style.display = hidden ? 'flex' : 'none';
+        bar.dataset.userHidden = hidden ? '0' : '1';
+    }
+
+    function getNavState() {
+        return { view: 'cometolive', ouId: activeOuId, folderId: activeFolderId, docId: activeDocId };
+    }
+
+    async function restoreNavState(st) {
+        await onEnter(st.ouId);
+        if (st.folderId && ctlFolders.some((f) => f.id === st.folderId)) {
+            activeFolderId = st.folderId;
+            renderFolderList(); renderDocList();
+        }
+        if (st.docId && ctlDocs.some((d) => d.id === st.docId)) {
+            await openDoc(st.docId, true);
+        }
+    }
+
+    document.getElementById('ctl-fast-textarea')?.addEventListener('glossary-expanded', () => scheduleAutoSave());
+    document.getElementById('ctl-editor')?.addEventListener('glossary-expanded', () => scheduleAutoSave());
+    global.ComeToLive = { onEnter, flushSave, selectFolder, createFolder, renameFolder, deleteFolder, createDoc, openDoc, saveCurrentDoc, deleteDoc, scheduleAutoSave, execCmd, undo, redo, applyGlossaryKeywords, openBgPicker, toggleFormatToolbar, applyFastModeChange, getNavState, restoreNavState, insertLink, insertImage, exportCurrent, triggerImportFile, handleImportFile, toggleSidebar };
 })(window);

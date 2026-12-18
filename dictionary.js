@@ -282,12 +282,16 @@
             global.openModalAlert('Theme này không còn tồn tại.');
             return;
         }
-        if (th.ouId && global.getCurrentOUId && th.ouId !== global.getCurrentOUId()) {
-            await global.openOU(th.ouId, false);
-        }
-        await global.navigateTo('mindflow');
-        if (global.Mindflow && typeof global.Mindflow.openThemeDirect === 'function') {
-            await global.Mindflow.openThemeDirect(themeId);
+        if (typeof global.navigateToState === 'function') {
+            await global.navigateToState({
+                view: 'mindflow',
+                ouId: th.ouId || global.getCurrentOUId(),
+                sub: 'theme',
+                themeId: th.id
+            }, true);
+        } else {
+            await global.navigateTo('mindflow');
+            if (global.Mindflow?.openThemeDirect) await global.Mindflow.openThemeDirect(themeId);
         }
     }
 

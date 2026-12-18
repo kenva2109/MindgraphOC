@@ -10,6 +10,7 @@
     let themePendingAttachments = [], themePendingLinks = [];
     let themeFlowCollapsed = false, themeCoreCollapsed = false, themeCoreDirty = false, themeCoreSaveTimer = null, coreSavedRange = null;
     let expandedComponentIds = new Set(), activeCoreCompId = null;
+    let flowFilterVisible = false, themeFilterVisible = false, coreFormatBarVisible = false;
 
     let ctxMsgId = null, ctxSource = 'flow', longPressTimer = null, touchStartX = 0, touchStartY = 0;
     let editingMsgId = null, addThemeMsgId = null, editingLandingNoteIdx = null;
@@ -74,26 +75,44 @@
         mfThemes.sort((a, b) => (a.isSystemHighlight ? -1 : b.isSystemHighlight ? 1 : (a.createdAt || 0) - (b.createdAt || 0)));
         activeThemeId = mfThemes[0]?.id || null;
         bindEventsOnce();
-        switchSubView('landing');
+        await switchSubView('landing', true);
     }
 
-    async function switchSubView(sub) {
+    async function switchSubView(sub, fromHistory = false, targetThemeId = null) {
+        if (!fromHistory && currentSubView !== sub && typeof global.pushCurrentStateToHistory === 'function') {
+            global.pushCurrentStateToHistory();
+        }
         await flushSave(); hideContextMenu();
         if (global.RichImageTools) global.RichImageTools.deselectRichImage();
         currentSubView = sub;
+
         document.getElementById('mf-landing-view').style.display = sub === 'landing' ? 'flex' : 'none';
         document.getElementById('mf-flow-view').style.display = sub === 'flow' ? 'flex' : 'none';
         document.getElementById('mf-theme-view').style.display = sub === 'theme' ? 'flex' : 'none';
+
         const subTitle = document.getElementById('mf-header-title');
-        if (subTitle) subTitle.innerText = sub === 'landing' ? '🌊 Mindflow' : (sub === 'flow' ? '💬 Rootflow' : '🏷 Theme');
+        const themeSel = document.getElementById('mf-theme-select');
         const coreCtrls = document.getElementById('mf-header-core-controls');
+        if (subTitle) {
+            subTitle.style.display = sub === 'theme' ? 'none' : 'block';
+            subTitle.innerText = sub === 'landing' ? '🌊 Mindflow' : '💬 Rootflow';
+        }
+        if (themeSel) themeSel.style.display = sub === 'theme' ? 'inline-block' : 'none';
         if (coreCtrls) coreCtrls.style.display = sub === 'theme' ? 'inline-flex' : 'none';
 
         if (sub === 'landing') renderLanding();
-        else if (sub === 'flow') { await applyPaneAppearance('flowAppearance'); populateTimeFilter('flow'); await renderFlowStream(true); renderPendingChips('flow'); }
-        else if (sub === 'theme') {
-            renderThemeSelector(); await applyPaneAppearance('themeFlowAppearance'); await applyPaneAppearance('themeCoreAppearance');
-            updateSplitPaneVisibility(); await openTheme(activeThemeId || mfThemes[0]?.id); renderPendingChips('theme');
+        else if (sub === 'flow') {
+            await applyPaneAppearance('flowAppearance');
+            populateTimeFilter('flow');
+            await renderFlowStream(true);
+            renderPendingChips('flow');
+        } else if (sub === 'theme') {
+            renderThemeSelector();
+            await applyPaneAppearance('themeFlowAppearance');
+            await applyPaneAppearance('themeCoreAppearance');
+            updateSplitPaneVisibility();
+            await openTheme(targetThemeId || activeThemeId || mfThemes[0]?.id, true);
+            renderPendingChips('theme');
         }
     }
 
@@ -321,7 +340,7 @@
         const container = document.getElementById('mf-flow-stream-inner'), sc = document.getElementById('mf-flow-stream');
         if (!container) return;
         const filtered = applyCreatedAtFilter([...mfItems].sort((a, b) => (a.createdAt || a.timestamp || 0) - (b.createdAt || b.timestamp || 0)), flowFilter);
-        document.getElementById('mf-flow-count-badge').innerText = `${filtered.length} tin`;
+        const fc = document.getElementById('mf-flow-count-badge'); if (fc) fc.innerText = `${filtered.length} tin`;
         if (filtered.length === 0) {
             container.innerHTML = `<div class="mf-empty-state">Chưa có tin nhắn nào trong phân khúc thời gian này.<br>Nhập nội dung bên dưới để bắt đầu Rootflow.</div>`;
             updateJumpButton('mf-flow-stream', 'mf-flow-jump-btn'); return;
@@ -344,7 +363,7 @@
         const container = document.getElementById('mf-tf-stream-inner'), sc = document.getElementById('mf-tf-stream');
         if (!container) return;
         const filtered = applyCreatedAtFilter([...getItemsForTarget('theme')].sort((a, b) => (a.createdAt || a.timestamp || 0) - (b.createdAt || b.timestamp || 0)), themeFilter);
-        document.getElementById('mf-tf-count-badge').innerText = `${filtered.length} tin`;
+        const tc = document.getElementById('mf-tf-count-badge'); if (tc) tc.innerText = `${filtered.length} tin`;
         if (filtered.length === 0) {
             container.innerHTML = `<div class="mf-empty-state">Chưa có tin nhắn nào thuộc Theme này.<br>Gửi trực tiếp bên dưới (tự đồng bộ vào Rootflow) hoặc gắn Theme từ Rootflow.</div>`;
             updateJumpButton('mf-tf-stream', 'mf-tf-jump-btn'); return;
@@ -560,19 +579,19 @@
         }).join('');
         if (activeThemeId) sel.value = activeThemeId;
         const isSys = Boolean(mfThemes.find((t) => t.id === activeThemeId)?.isSystemHighlight);
-        document.getElementById('mf-btn-rename-theme').disabled = isSys;
-        document.getElementById('mf-btn-delete-theme').disabled = isSys;
+        const br = document.getElementById('mf-btn-rename-theme'); if (br) br.disabled = isSys;
+        const bd = document.getElementById('mf-btn-delete-theme'); if (bd) bd.disabled = isSys;
     }
 
-    async function openThemeDirect(themeId) {
+    async function openThemeDirect(themeId, fromHistory = true) {
         activeThemeId = themeId;
-        await switchSubView('theme');
-        if (activeThemeId !== themeId) {
-            await openTheme(themeId);
-        }
+        await switchSubView('theme', fromHistory, themeId);
     }
 
-    async function openTheme(themeId) {
+    async function openTheme(themeId, fromHistory = false) {
+        if (!fromHistory && currentSubView === 'theme' && activeThemeId && activeThemeId !== themeId && typeof global.pushCurrentStateToHistory === 'function') {
+            global.pushCurrentStateToHistory();
+        }
         await flushSave();
         const theme = mfThemes.find((t) => t.id === themeId) || mfThemes[0];
         if (!theme) return;
@@ -601,7 +620,7 @@
                 : `Gửi tin trực tiếp vào #${theme.name} (tự đồng bộ Rootflow)...`;
         }
 
-        document.getElementById('mf-core-title').value = theme.coreTitle || (theme.name + ' — Core');
+        const ct = document.getElementById('mf-core-title'); if (ct) ct.value = theme.coreTitle || (theme.name + ' — Core');
         const aliasInput = document.getElementById('mf-core-aliases');
         const aliasRow = document.getElementById('mf-core-aliases-row');
         if (aliasRow) aliasRow.style.display = theme.isSystemHighlight ? 'none' : 'flex';
@@ -690,7 +709,47 @@
         else { if (!show && themeFlowCollapsed) { global.showToast('Không thể đóng cùng lúc cả 2 khung!'); return; } themeCoreCollapsed = !show; }
         updateSplitPaneVisibility();
     }
-    function toggleFilterBar(target) { document.getElementById(target === 'flow' ? 'mf-flow-filter-bar' : 'mf-tf-filter-bar')?.classList.toggle('filter-collapsed-mobile'); }
+    function toggleFilterBar(target, forceState = null) {
+        const bar = document.getElementById(target === 'flow' ? 'mf-flow-filter-wrap' : 'mf-tf-filter-wrap');
+        if (!bar) return;
+        const isOpen = bar.style.display === 'flex';
+        const next = (forceState !== null) ? Boolean(forceState) : !isOpen;
+        bar.style.display = next ? 'flex' : 'none';
+        if (target === 'flow') flowFilterVisible = next;
+        else themeFilterVisible = next;
+    }
+
+    function toggleCoreFormatBar(forceState = null) {
+        const bar = document.getElementById('mf-core-format-bar');
+        if (!bar) return;
+        const next = (forceState !== null) ? Boolean(forceState) : (bar.style.display === 'none' || !bar.style.display);
+        coreFormatBarVisible = next;
+        bar.style.display = next ? 'flex' : 'none';
+    }
+
+    function openCoreMetaModal() {
+        const th = getActiveTheme();
+        if (!th) return;
+        document.getElementById('mf-cm-title').value = th.coreTitle || (th.name + ' — Core');
+        const aliasRow = document.getElementById('mf-cm-aliases-group');
+        if (aliasRow) aliasRow.style.display = th.isSystemHighlight ? 'none' : 'flex';
+        document.getElementById('mf-cm-aliases').value = (th.aliases || []).join(', ');
+        document.getElementById('mf-core-meta-modal').style.display = 'flex';
+    }
+
+    async function saveCoreMetaModal() {
+        const th = getActiveTheme();
+        if (!th) return;
+        th.coreTitle = document.getElementById('mf-cm-title').value.trim() || (th.name + ' — Core');
+        if (!th.isSystemHighlight) {
+            th.aliases = document.getElementById('mf-cm-aliases').value.split(',').map((s) => s.trim()).filter(Boolean);
+        }
+        th.updatedAt = Date.now();
+        await MindGraphDB.putMindflowTheme(th);
+        if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+        document.getElementById('mf-core-meta-modal').style.display = 'none';
+        global.showToast('Đã lưu Tiêu đề Core & Từ đồng nghĩa!');
+    }
 
     /* ==============================================
        CORE v6: DANH SÁCH COMPONENT & DESCRIPTION
@@ -713,10 +772,13 @@
         document.querySelectorAll('.mf-comp-desc-editor').forEach((ed) => {
             const cid = ed.getAttribute('data-comp-id');
             const comp = th.coreComponents.find((c) => c.id === cid);
-            if (comp) {
+            if (!comp) return;
+            if (ed.tagName === 'TEXTAREA') {
+                comp.description = global.fastTextToHtml(ed.value);
+            } else {
                 comp.description = global.serializeEditorHTML(ed.innerHTML);
-                comp.updatedAt = Date.now();
             }
+            comp.updatedAt = Date.now();
         });
     }
 
@@ -758,13 +820,10 @@
                     </div>
                     ${isExpanded ? `
                         <div class="mf-comp-desc-wrap">
-                            <div class="mf-comp-desc-label">Description (Mô tả chi tiết)</div>
-                            <div class="mf-comp-desc-editor custom-scroll"
-                                 data-comp-id="${c.id}"
-                                 contenteditable="true"
-                                 spellcheck="false"
-                                 onfocus="Mindflow.onCoreDescFocus('${c.id}')"
-                                 oninput="Mindflow.onCoreDescInput('${c.id}')">${hydratedDescMap.get(c.id) || ''}</div>
+                            ${global.isFastTypingMode?.()
+                                ? `<textarea class="mf-comp-desc-editor mf-comp-desc-textarea custom-scroll" data-comp-id="${c.id}" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Nhập mô tả chi tiết (Chế độ gõ nhanh)..." onfocus="Mindflow.onCoreDescFocus('${c.id}')" oninput="Mindflow.onCoreDescInput('${c.id}')" onblur="Mindflow.flushSave()">${global.escapeHtml(global.htmlToFastText(c.description || ''))}</textarea>`
+                                : `<div class="mf-comp-desc-editor custom-scroll" data-comp-id="${c.id}" contenteditable="true" spellcheck="false" autocorrect="off" onfocus="Mindflow.onCoreDescFocus('${c.id}')" oninput="Mindflow.onCoreDescInput('${c.id}')" onblur="Mindflow.flushSave()">${hydratedDescMap.get(c.id) || ''}</div>`
+                            }
                         </div>
                     ` : ''}
                 </div>
@@ -774,6 +833,8 @@
         // Gắn RichImageTools + paste ảnh cho các ô Description đang mở
         listEl.querySelectorAll('.mf-comp-desc-editor').forEach((ed) => {
             const cid = ed.getAttribute('data-comp-id');
+            ed.addEventListener('glossary-expanded', () => onCoreDescInput(cid));
+            if (ed.tagName === 'TEXTAREA') return;
             if (global.RichImageTools) {
                 global.RichImageTools.attachImageSelection(ed, () => onCoreDescInput(cid));
             }
@@ -922,7 +983,7 @@
         if (!activeThemeId) return;
         if (!themeCoreDirty) setCoreSaveBadge(true);
         if (themeCoreSaveTimer) clearTimeout(themeCoreSaveTimer);
-        themeCoreSaveTimer = setTimeout(() => saveThemeCore(true), 900);
+        themeCoreSaveTimer = setTimeout(() => saveThemeCore(true), 2500);
     }
 
     async function saveThemeCore(silent = false) {
@@ -941,8 +1002,10 @@
         th.updatedAt = Date.now();
         await MindGraphDB.putMindflowTheme(th);
         setCoreSaveBadge(false);
-        if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
-        if (!silent) global.showToast('Đã lưu Core & đồng bộ Từ điển!');
+        if (!silent) {
+            if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
+            global.showToast('Đã lưu Core!');
+        }
     }
 
     function coreExecCmd(cmd, val = null) {
@@ -1134,6 +1197,48 @@
     }
 
 
+
+    function resetThemeSplit50() {
+        themeFlowCollapsed = false;
+        themeCoreCollapsed = false;
+        const l = document.getElementById('mf-theme-flow-pane');
+        if (l) { l.dataset.splitPct = 50; l.dataset.splitVPct = 50; }
+        updateSplitPaneVisibility();
+    }
+
+    function getPaneZoom(key) {
+        return mfUI[key]?.zoom || 100;
+    }
+
+    function getPaneCollapseStates() {
+        return { flowCollapsed: themeFlowCollapsed, coreCollapsed: themeCoreCollapsed, isSysTheme: Boolean(getActiveTheme()?.isSystemHighlight) };
+    }
+
+    async function applyFastModeChange() {
+        if (currentSubView === 'theme') {
+            await saveThemeCore(true);
+            await renderCoreComponents();
+        }
+    }
+
+    function getNavState() {
+        return {
+            view: 'mindflow',
+            ouId: activeOuId,
+            sub: currentSubView,
+            themeId: currentSubView === 'theme' ? activeThemeId : null
+        };
+    }
+
+    async function restoreNavState(st) {
+        await onEnter(st.ouId);
+        if (st.sub === 'flow') {
+            await switchSubView('flow', true);
+        } else if (st.sub === 'theme') {
+            await switchSubView('theme', true, st.themeId || activeThemeId);
+        }
+    }
+
     function mindflowBack() {
         if (currentSubView !== 'landing') switchSubView('landing');
         else global.navigateTo('ou-hub');
@@ -1172,7 +1277,7 @@
     }
 
     global.Mindflow = {
-        onEnter, flushSave, switchSubView, mindflowBack, getSubView, coreUndo, coreRedo, coreApplyKeywords, openLandingNoteModal, saveLandingNoteModal,
+        onEnter, flushSave, switchSubView, mindflowBack, getSubView, getNavState, restoreNavState, applyFastModeChange, toggleCoreFormatBar, openCoreMetaModal, saveCoreMetaModal, resetThemeSplit50, getPaneZoom, getPaneCollapseStates, coreUndo, coreRedo, coreApplyKeywords, openLandingNoteModal, saveLandingNoteModal,
         onTimeFilterChange, resetTimeFilter, toggleFilterBar, changeZoom, resetZoom,
         openAppearanceModal, previewAppearance, pickAppearanceBg, clearAppearanceBg, cancelAppearanceModal, saveAppearanceModal,
         loadMoreMessages, scrollToLatest, pickComposerImage, pickComposerFile, promptComposerLink, removePending, sendMessage,
