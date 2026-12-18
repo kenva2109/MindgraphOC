@@ -156,6 +156,7 @@ function pushCurrentStateToHistory() {
     if (last && sameNavState(last, snap)) return;
     navHistory.push(snap);
     if (navHistory.length > MAX_NAV_HISTORY) navHistory.shift();
+    updateNavButtonsUI();
 }
 window.pushCurrentStateToHistory = pushCurrentStateToHistory;
 
@@ -270,6 +271,70 @@ async function goBack() {
     }
 }
 window.goBack = goBack;
+
+function getParentLabelForCurrentView() {
+    if (activeSectionName === 'home') return 'Đang ở cấp cao nhất (Trang chủ)';
+    if (activeSectionName === 'ou-hub') return 'Lên trang mẹ: Trang chủ';
+    if (activeSectionName === 'mindgraph') {
+        const inWs = document.getElementById('workspace-view')?.style.display === 'flex';
+        return inWs ? 'Lên trang mẹ: Danh sách Đồ thị' : 'Lên trang mẹ: Trung tâm OU';
+    }
+    if (activeSectionName === 'mindflow') {
+        const sub = window.Mindflow ? Mindflow.getSubView() : 'landing';
+        return sub !== 'landing' ? 'Lên trang mẹ: Tổng quan Mindflow' : 'Lên trang mẹ: Trung tâm OU';
+    }
+    return 'Lên trang mẹ: Trung tâm OU';
+}
+
+function updateNavButtonsUI() {
+    const homeBackBtn = document.getElementById('btn-home-back');
+    if (homeBackBtn) {
+        homeBackBtn.disabled = navHistory.length === 0;
+        homeBackBtn.title = navHistory.length > 0
+            ? 'Quay lại trang làm việc trước đó'
+            : 'Chưa có lịch sử trang trước đó';
+    }
+    const parentTitle = getParentLabelForCurrentView();
+    document.querySelectorAll('.nav-up-btn').forEach((btn) => {
+        if (!btn.disabled) btn.title = parentTitle;
+    });
+}
+window.updateNavButtonsUI = updateNavButtonsUI;
+
+async function goUpParent() {
+    if (activeSectionName === 'home') return;
+    if (activeSectionName === 'ou-hub') {
+        await navigateToState({ view: 'home' }, true);
+        return;
+    }
+    if (activeSectionName === 'mindgraph') {
+        const inWs = document.getElementById('workspace-view')?.style.display === 'flex';
+        if (inWs) {
+            pushCurrentStateToHistory();
+            await backToDashboard();
+            const h = encodeStateHash({ view: 'mindgraph', ouId: currentOuId, sub: 'dashboard' });
+            if (location.hash !== h) history.pushState(null, '', h);
+            updateNavButtonsUI();
+        } else {
+            await navigateToState({ view: 'ou-hub', ouId: currentOuId }, true);
+        }
+        return;
+    }
+    if (activeSectionName === 'mindflow') {
+        const sub = window.Mindflow ? Mindflow.getSubView() : 'landing';
+        if (sub !== 'landing') {
+            await Mindflow.switchSubView('landing', false);
+            const h = encodeStateHash({ view: 'mindflow', ouId: currentOuId, sub: 'landing' });
+            if (location.hash !== h) history.pushState(null, '', h);
+            updateNavButtonsUI();
+        } else {
+            await navigateToState({ view: 'ou-hub', ouId: currentOuId }, true);
+        }
+        return;
+    }
+    await navigateToState({ view: 'ou-hub', ouId: currentOuId }, true);
+}
+window.goUpParent = goUpParent;
 
 window.addEventListener('popstate', async () => {
     if (navHistory.length > 0) {
@@ -594,9 +659,12 @@ function openHeaderMenu(btnEl, context) {
     const abbrItem = `<button onclick="closeHeaderMenu(); Abbreviations.open()">⌨️ Bảng Viết Tắt (Toàn web)</button>`;
     const dictItem = `<button onclick="closeHeaderMenu(); ThemeDictionary.open()">📚 Từ điển Theme (OU này)</button>`;
     const driveInfo = window.DriveSync ? DriveSync.getCompactStatusSummary() : { dot: 'off', menuLabel: 'Drive' };
-    const driveItem = `<button onclick="closeHeaderMenu(); DriveSync.openDriveModal()"><span class="drive-dot ${driveInfo.dot}"></span> Google Drive: <b style="margin-left:auto; font-size:11.5px;">${escapeHtml(driveInfo.menuLabel)}</b></button>`;
+    const driveItem = `
+        <button onclick="closeHeaderMenu(); DriveSync.syncNow({ interactive: true })">☁️ Sao lưu lên Drive ngay</button>
+        <button onclick="closeHeaderMenu(); DriveSync.openDriveModal()"><span class="drive-dot ${driveInfo.dot}"></span> Cài đặt Drive: <b style="margin-left:auto; font-size:11.5px;">${escapeHtml(driveInfo.menuLabel)}</b></button>
+    `;
     const storageItem = `<button onclick="closeHeaderMenu(); openStorageModal()">💾 Quản lý Bộ nhớ (GC)</button>`;
-    const homeItem = `<button onclick="closeHeaderMenu(); navigateTo('home')">🏠 Về Trang chủ</button>`;
+    const homeItem = '';
     const sep = `<hr class="hm-sep">`;
 
     let html = '';
@@ -626,8 +694,6 @@ function openHeaderMenu(btnEl, context) {
             ${storageItem}
             ${fastItem}
             ${spellItem}
-            ${sep}
-            ${homeItem}
         `;
     } else if (context === 'mindgraph') {
         const inWs = document.getElementById('workspace-view').style.display === 'flex';
@@ -651,8 +717,6 @@ function openHeaderMenu(btnEl, context) {
             ${storageItem}
             ${fastItem}
             ${spellItem}
-            ${sep}
-            ${homeItem}
         `;
     } else if (context === 'cometolive') {
         html = `
@@ -671,8 +735,6 @@ function openHeaderMenu(btnEl, context) {
             ${storageItem}
             ${fastItem}
             ${spellItem}
-            ${sep}
-            ${homeItem}
         `;
     } else if (context === 'mindflow') {
         const sub = window.Mindflow ? Mindflow.getSubView() : 'landing';
@@ -700,8 +762,6 @@ function openHeaderMenu(btnEl, context) {
                 ${storageItem}
                 ${fastItem}
                 ${spellItem}
-                ${sep}
-                ${homeItem}
             `;
         } else if (sub === 'theme') {
             const st = Mindflow.getPaneCollapseStates();
@@ -760,8 +820,6 @@ function openHeaderMenu(btnEl, context) {
                 ${storageItem}
                 ${fastItem}
                 ${spellItem}
-                ${sep}
-                ${homeItem}
             `;
         } else {
             html = `
@@ -775,8 +833,6 @@ function openHeaderMenu(btnEl, context) {
                 ${storageItem}
                 ${fastItem}
                 ${spellItem}
-                ${sep}
-                ${homeItem}
             `;
         }
     } else if (context === 'lorenet') {
@@ -790,8 +846,6 @@ function openHeaderMenu(btnEl, context) {
             ${storageItem}
             ${fastItem}
             ${spellItem}
-            ${sep}
-            ${homeItem}
         `;
     }
 

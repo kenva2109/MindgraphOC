@@ -99,6 +99,7 @@
         }
         if (themeSel) themeSel.style.display = sub === 'theme' ? 'inline-block' : 'none';
         if (coreCtrls) coreCtrls.style.display = sub === 'theme' ? 'inline-flex' : 'none';
+        if (typeof global.updateNavButtonsUI === 'function') global.updateNavButtonsUI();
 
         if (sub === 'landing') renderLanding();
         else if (sub === 'flow') {

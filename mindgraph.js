@@ -1404,6 +1404,7 @@ async function openGraphFile(fileId, fromHistory = false) {
     document.getElementById('dashboard-view').style.display = 'none';
     document.getElementById('workspace-view').style.display = 'flex';
     const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'inline-flex';
+    if (typeof window.updateNavButtonsUI === 'function') window.updateNavButtonsUI();
     document.getElementById('editor-empty').style.display = 'block';
     document.getElementById('editor-active').style.display = 'none';
     renderGraphCanvas();
@@ -1418,6 +1419,7 @@ async function backToDashboard() {
     document.getElementById('workspace-view').style.display = 'none';
     document.getElementById('dashboard-view').style.display = 'flex';
     const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'none';
+    if (typeof window.updateNavButtonsUI === 'function') window.updateNavButtonsUI();
     toggleFolderPanel(true);
     await renderFiles();
 }
@@ -2072,6 +2074,7 @@ async function loadMindgraphForOU(ouId) {
     document.getElementById('workspace-view').style.display = 'none';
     document.getElementById('dashboard-view').style.display = 'flex';
     const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'none';
+    if (typeof window.updateNavButtonsUI === 'function') window.updateNavButtonsUI();
     toggleFolderPanel(true);
 
     const ou = await MindGraphDB.getOU(ouId); if (!ou) return;

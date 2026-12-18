@@ -1079,3 +1079,72 @@ body.fast-typing-mode #ctl-editor {
     margin: 0 0 6px 0;
     font-size: 13px;
 }
+
+
+/* =========================================================
+   v9: LEFT NAVIGATION CLUSTER (← Back · ↑ Parent · 🏠 Home)
+   ========================================================= */
+.nav-cluster {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+.nav-cluster .nav-btn {
+    padding: 4px 7px !important;
+    min-width: 30px !important;
+    height: 32px !important;
+    font-size: 14px !important;
+    border-radius: 6px !important;
+}
+.nav-cluster .nav-btn:disabled {
+    opacity: 0.35;
+}
+
+@media (max-width: 540px) {
+    .compact-header {
+        padding: 0 6px !important;
+        gap: 4px !important;
+    }
+    .compact-header .ch-left,
+    .compact-header .ch-right {
+        gap: 3px !important;
+    }
+    .nav-cluster {
+        gap: 2px;
+    }
+    .nav-cluster .nav-btn {
+        padding: 2px 4px !important;
+        min-width: 26px !important;
+        height: 29px !important;
+        font-size: 13px !important;
+    }
+    .compact-header .ch-icon-btn:not(.nav-btn) {
+        min-width: 27px !important;
+        height: 29px !important;
+        padding: 2px 5px !important;
+        font-size: 13px !important;
+    }
+    .compact-header .header-more-btn {
+        font-size: 17px !important;
+        min-width: 26px !important;
+    }
+    .compact-header .ch-title {
+        font-size: 13.5px !important;
+    }
+    .compact-header .save-badge {
+        padding: 1px 5px !important;
+        font-size: 10px !important;
+    }
+    #mf-theme-select {
+        min-width: 72px !important;
+        max-width: 38vw !important;
+        height: 29px !important;
+        font-size: 12px !important;
+        padding: 2px 5px !important;
+    }
+    #web-avatar {
+        width: 24px !important;
+        height: 24px !important;
+    }
+}

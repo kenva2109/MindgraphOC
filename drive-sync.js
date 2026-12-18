@@ -538,6 +538,13 @@
             if (interactive) global.showToast('Đang đồng bộ Drive, vui lòng chờ...');
             return false;
         }
+        if (!config.clientId) {
+            if (interactive) {
+                openDriveModal();
+                global.showToast('Vui lòng dán Google OAuth Client ID rồi bấm Lưu trước khi sao lưu lên Drive.');
+            }
+            return false;
+        }
         if (!navigator.onLine) {
             if (interactive) global.openModalAlert('Thiết bị đang offline. Dữ liệu đã lưu cục bộ trên máy và sẽ tự đồng bộ khi có mạng.');
             return false;

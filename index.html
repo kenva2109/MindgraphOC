@@ -27,6 +27,11 @@
 
         <header class="compact-header portal-compact-topbar">
             <div class="ch-left">
+                <div class="nav-cluster">
+                    <button id="btn-home-back" class="home-glass-btn ch-icon-btn nav-btn" onclick="goBack()" disabled title="Chưa có lịch sử trang trước đó">←</button>
+                    <button class="home-glass-btn ch-icon-btn nav-btn nav-up-btn" disabled title="Đang ở cấp cao nhất (Trang chủ)">↑</button>
+                    <button class="home-glass-btn ch-icon-btn nav-btn" disabled title="Đang ở Trang chủ">🏠</button>
+                </div>
                 <button id="btn-home-edit-done" class="home-glass-btn edit-active" style="display:none;" onclick="HomePortal.toggleEditMode('home', false)">✅ Xong</button>
             </div>
             <div class="ch-right">
@@ -61,7 +66,11 @@
 
         <header class="compact-header portal-compact-topbar">
             <div class="ch-left">
-                <button class="home-glass-btn ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
+                <div class="nav-cluster">
+                    <button class="home-glass-btn ch-icon-btn nav-btn" onclick="goBack()" title="Quay lại trang làm việc trước đó">←</button>
+                    <button class="home-glass-btn ch-icon-btn nav-btn nav-up-btn" onclick="goUpParent()" title="Lên trang mẹ">↑</button>
+                    <button class="home-glass-btn ch-icon-btn nav-btn" onclick="navigateTo('home')" title="Nhảy thẳng về Trang chủ">🏠</button>
+                </div>
                 <button id="btn-ou-edit-done" class="home-glass-btn edit-active" style="display:none;" onclick="HomePortal.toggleEditMode('ou', false)">✅ Xong</button>
             </div>
             <div class="ch-right">
@@ -92,7 +101,11 @@
     <section id="mindgraph-view" class="app-section">
         <header id="app-header" class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
+                <div class="nav-cluster">
+                    <button class="ch-icon-btn nav-btn" onclick="goBack()" title="Quay lại trang làm việc trước đó">←</button>
+                    <button class="ch-icon-btn nav-btn nav-up-btn" onclick="goUpParent()" title="Lên trang mẹ">↑</button>
+                    <button class="ch-icon-btn nav-btn" onclick="navigateTo('home')" title="Nhảy thẳng về Trang chủ">🏠</button>
+                </div>
                 <img id="web-avatar" src="" alt="Logo" title="Ảnh đại diện Mindgraph" onclick="manageBackground('webAvatar')">
                 <h2 id="web-title" class="ch-title" style="cursor:pointer;" onclick="changeWebTitle()">Mindgraph</h2>
                 <span id="mg-ou-badge" class="ou-badge"></span>
@@ -220,7 +233,11 @@
     <section id="cometolive-view" class="app-section">
         <header class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
+                <div class="nav-cluster">
+                    <button class="ch-icon-btn nav-btn" onclick="goBack()" title="Quay lại trang làm việc trước đó">←</button>
+                    <button class="ch-icon-btn nav-btn nav-up-btn" onclick="goUpParent()" title="Lên trang mẹ">↑</button>
+                    <button class="ch-icon-btn nav-btn" onclick="navigateTo('home')" title="Nhảy thẳng về Trang chủ">🏠</button>
+                </div>
                 <button id="ctl-restore-sidebar-btn" class="ch-icon-btn" onclick="ComeToLive.toggleSidebar()" title="Mở / Đóng Thư mục">☰</button>
                 <h2 class="ch-title">✍️ Come to live</h2>
                 <span id="ctl-ou-badge" class="ou-badge"></span>
@@ -285,7 +302,11 @@
     <section id="mindflow-view" class="app-section">
         <header class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
+                <div class="nav-cluster">
+                    <button class="ch-icon-btn nav-btn" onclick="goBack()" title="Quay lại trang làm việc trước đó">←</button>
+                    <button class="ch-icon-btn nav-btn nav-up-btn" onclick="goUpParent()" title="Lên trang mẹ">↑</button>
+                    <button class="ch-icon-btn nav-btn" onclick="navigateTo('home')" title="Nhảy thẳng về Trang chủ">🏠</button>
+                </div>
                 <h2 id="mf-header-title" class="ch-title">🌊 Mindflow</h2>
                 <select id="mf-theme-select" onchange="Mindflow.openTheme(this.value)" title="Chọn Theme"></select>
                 <span id="mf-ou-badge" class="ou-badge"></span>
@@ -412,7 +433,11 @@
     <section id="lorenet-view" class="app-section">
         <header class="compact-header">
             <div class="ch-left">
-                <button class="ch-icon-btn" onclick="goBack()" title="Quay lại trang trước">←</button>
+                <div class="nav-cluster">
+                    <button class="ch-icon-btn nav-btn" onclick="goBack()" title="Quay lại trang làm việc trước đó">←</button>
+                    <button class="ch-icon-btn nav-btn nav-up-btn" onclick="goUpParent()" title="Lên trang mẹ">↑</button>
+                    <button class="ch-icon-btn nav-btn" onclick="navigateTo('home')" title="Nhảy thẳng về Trang chủ">🏠</button>
+                </div>
                 <h2 class="ch-title">🌐 Lorenet</h2>
                 <span id="lorenet-ou-badge" class="ou-badge"></span>
             </div>
