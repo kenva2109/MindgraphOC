@@ -78,36 +78,19 @@
     }
 
     function renderAuthButton() {
-        const btn = document.getElementById('btn-home-auth');
-        if (!btn) return;
-        btn.innerHTML = userProfile.loggedIn ? `👤 <b>${global.escapeHtml(userProfile.displayName || 'Người dùng')}</b>` : `🔐 Đăng nhập`;
+        if (global.DriveSync) global.DriveSync.updateAllStatusUI();
     }
 
     function openAuthModal() {
-        document.getElementById('auth-display-name').value = userProfile.loggedIn ? (userProfile.displayName || '') : '';
-        document.getElementById('auth-email').value = userProfile.email || '';
-        document.getElementById('auth-status-text').innerText = userProfile.loggedIn
-            ? `Đang đăng nhập cục bộ dưới tên "${userProfile.displayName}". (Giao diện tượng trưng — sẵn sàng nối Google OAuth / Drive ở bản sau)`
-            : 'Chưa đăng nhập. Đây là giao diện tài khoản tượng trưng, sẵn sàng nối Google OAuth 2.0 + Drive API ở bản cập nhật kế tiếp.';
-        document.getElementById('btn-auth-logout').style.display = userProfile.loggedIn ? 'inline-block' : 'none';
-        document.getElementById('auth-modal').style.display = 'flex';
+        if (global.DriveSync) global.DriveSync.openDriveModal();
     }
 
     async function saveAuthDemo() {
-        const name = document.getElementById('auth-display-name').value.trim() || 'Tác giả';
-        userProfile = { loggedIn: true, displayName: name, email: document.getElementById('auth-email').value.trim(), avatar: '' };
-        await MindGraphDB.setSetting('userProfile', userProfile);
-        renderAuthButton();
-        document.getElementById('auth-modal').style.display = 'none';
-        global.showToast(`Xin chào, ${name}!`);
+        if (global.DriveSync) await global.DriveSync.saveDriveSettingsFromModal();
     }
 
     async function logoutAuthDemo() {
-        userProfile = MigrationEngine.deepClone(MigrationEngine.DEFAULT_USER_PROFILE);
-        await MindGraphDB.setSetting('userProfile', userProfile);
-        renderAuthButton();
-        document.getElementById('auth-modal').style.display = 'none';
-        global.showToast('Đã đăng xuất chế độ tượng trưng.');
+        if (global.DriveSync) global.DriveSync.disconnectGoogle();
     }
 
     function getPinnedAndOtherOUs() {

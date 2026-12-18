@@ -353,7 +353,10 @@ async function handleImportBackupFile(e) {
             if (!ok) return;
             try {
                 showToast('Đang khôi phục dữ liệu...');
-                await BackupManager.applyParsedBackup(parsed, pendingImportExpectedScope, targetOuId);
+                await MindGraphDB.runWithoutDirtyNotify(async () => {
+                    await BackupManager.applyParsedBackup(parsed, pendingImportExpectedScope, targetOuId);
+                });
+                if (window.DriveSync) DriveSync.markCoreDirty();
                 closeBackupCenter(); showToast('Khôi phục thành công! Đang tải lại...');
                 setTimeout(() => location.reload(), 600);
             } catch (err2) { openModalAlert('Khôi phục thất bại: ' + err2.message); }
@@ -590,6 +593,8 @@ function openHeaderMenu(btnEl, context) {
     const spellItem = `<button onclick="closeHeaderMenu(); toggleSpellcheckSetting()">🔤 Chính tả trình duyệt: <b>${spellcheckEnabled ? 'Bật' : 'Tắt'}</b></button>`;
     const abbrItem = `<button onclick="closeHeaderMenu(); Abbreviations.open()">⌨️ Bảng Viết Tắt (Toàn web)</button>`;
     const dictItem = `<button onclick="closeHeaderMenu(); ThemeDictionary.open()">📚 Từ điển Theme (OU này)</button>`;
+    const driveInfo = window.DriveSync ? DriveSync.getCompactStatusSummary() : { dot: 'off', menuLabel: 'Drive' };
+    const driveItem = `<button onclick="closeHeaderMenu(); DriveSync.openDriveModal()"><span class="drive-dot ${driveInfo.dot}"></span> Google Drive: <b style="margin-left:auto; font-size:11.5px;">${escapeHtml(driveInfo.menuLabel)}</b></button>`;
     const storageItem = `<button onclick="closeHeaderMenu(); openStorageModal()">💾 Quản lý Bộ nhớ (GC)</button>`;
     const homeItem = `<button onclick="closeHeaderMenu(); navigateTo('home')">🏠 Về Trang chủ</button>`;
     const sep = `<hr class="hm-sep">`;
@@ -602,7 +607,8 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); HomePortal.openBgModal('home')">🖼 Nền &amp; Lớp phủ Trang chủ</button>
             ${sep}
             ${abbrItem}
-            <button onclick="closeHeaderMenu(); openBackupCenter('full-web')">📦 Sao lưu / Khôi phục</button>
+            ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('full-web')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
             ${spellItem}
@@ -615,7 +621,8 @@ function openHeaderMenu(btnEl, context) {
             ${sep}
             ${dictItem}
             ${abbrItem}
-            <button onclick="closeHeaderMenu(); openBackupCenter('core-ou')">📦 Sao lưu / Khôi phục OU</button>
+            ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-ou')">📦 Sao lưu thủ công OU (.zip)</button>
             ${storageItem}
             ${fastItem}
             ${spellItem}
@@ -639,7 +646,8 @@ function openHeaderMenu(btnEl, context) {
             ${sep}
             ${dictItem}
             ${abbrItem}
-            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindgraph')">📦 Sao lưu / Khôi phục</button>
+            ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindgraph')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
             ${spellItem}
@@ -658,7 +666,8 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); ComeToLive.openBgPicker()">🎨 Màu nền Come to live</button>
             ${dictItem}
             ${abbrItem}
-            <button onclick="closeHeaderMenu(); openBackupCenter('core-cometolive')">📦 Sao lưu / Khôi phục</button>
+            ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-cometolive')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
             ${spellItem}
@@ -686,7 +695,8 @@ function openHeaderMenu(btnEl, context) {
                 ${sep}
                 ${dictItem}
                 ${abbrItem}
-                <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
+                ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
                 ${fastItem}
                 ${spellItem}
@@ -745,7 +755,8 @@ function openHeaderMenu(btnEl, context) {
                 ${sep}
                 ${dictItem}
                 ${abbrItem}
-                <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
+                ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
                 ${fastItem}
                 ${spellItem}
@@ -759,7 +770,8 @@ function openHeaderMenu(btnEl, context) {
                 ${sep}
                 ${dictItem}
                 ${abbrItem}
-                <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu / Khôi phục</button>
+                ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
                 ${fastItem}
                 ${spellItem}
@@ -773,7 +785,8 @@ function openHeaderMenu(btnEl, context) {
             ${sep}
             ${dictItem}
             ${abbrItem}
-            <button onclick="closeHeaderMenu(); openBackupCenter('core-lorenet')">📦 Sao lưu / Khôi phục</button>
+            ${driveItem}
+            <button onclick="closeHeaderMenu(); openBackupCenter('core-lorenet')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
             ${spellItem}
@@ -807,6 +820,7 @@ async function bootApp() {
         await MindGraphDB.open(); MindGraphDB.requestPersistence();
         await ensureInitialOUsAndMigration();
         await Abbreviations.load();
+        if (window.DriveSync) await DriveSync.init();
         applySpellcheckSetting(await MindGraphDB.getSetting('spellcheckEnabled', false));
         applyFastTypingBodyClass(await MindGraphDB.getSetting('fastTypingMode', false));
         await HomePortal.load();

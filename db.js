@@ -77,14 +77,33 @@
         return (await reqToPromise(store.getAll())).filter((x) => x.ouId === ouId);
     }
     async function getOne(storeName, id) { return await reqToPromise((await getStore(storeName, 'readonly')).store.get(id)); }
-    async function putOne(storeName, record) { const { tx, store } = await getStore(storeName, 'readwrite'); store.put(record); await txDone(tx); }
+    const CORE_SYNC_STORES = new Set([
+        'ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes',
+        'ctl_folders', 'ctl_docs', 'lorenet_records'
+    ]);
+    let suppressDirtyDepth = 0;
+
+    function notifyCoreMutation(storeName, keyOrRecord = null) {
+        if (suppressDirtyDepth > 0) return;
+        let isCore = CORE_SYNC_STORES.has(storeName);
+        if (!isCore && storeName === 'settings') {
+            const k = typeof keyOrRecord === 'string' ? keyOrRecord : keyOrRecord?.key;
+            if (k === 'globalAbbr' || k === 'legacyKeywords') isCore = true;
+        }
+        if (isCore && typeof global.onCoreDataMutated === 'function') {
+            global.onCoreDataMutated(storeName);
+        }
+    }
+
+    async function putOne(storeName, record) { const { tx, store } = await getStore(storeName, 'readwrite'); store.put(record); await txDone(tx); notifyCoreMutation(storeName, record); }
     async function putBulk(storeName, records) {
         if (!records || records.length === 0) return;
         const { tx, store } = await getStore(storeName, 'readwrite');
         records.forEach((r) => store.put(r));
         await txDone(tx);
+        notifyCoreMutation(storeName);
     }
-    async function deleteOne(storeName, id) { const { tx, store } = await getStore(storeName, 'readwrite'); store.delete(id); await txDone(tx); }
+    async function deleteOne(storeName, id) { const { tx, store } = await getStore(storeName, 'readwrite'); store.delete(id); await txDone(tx); notifyCoreMutation(storeName, id); }
     async function deleteByIndexInTx(store, indexName, keyValue) {
         const keys = await reqToPromise(store.index(indexName).getAllKeys(keyValue));
         keys.forEach((k) => store.delete(k));
@@ -93,6 +112,7 @@
 
     const MindGraphDB = {
         DB_NAME, DB_VERSION, open: openDB,
+        async runWithoutDirtyNotify(fn) { suppressDirtyDepth++; try { return await fn(); } finally { suppressDirtyDepth = Math.max(0, suppressDirtyDepth - 1); } },
 
         async getSetting(key, defaultValue = null) { const rec = await getOne('settings', key); return rec !== undefined ? rec.value : defaultValue; },
         async setSetting(key, value) { await putOne('settings', { key, value }); },
@@ -117,6 +137,7 @@
                 deleteByIndexInTx(tx.objectStore('lorenet_records'), 'ouId', ouId)
             ]);
             await txDone(tx);
+            notifyCoreMutation('ous');
         },
 
         async getAllFolders() { return (await getAll('folders')).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)); },
@@ -136,6 +157,7 @@
             const tx = db.transaction('graphs', 'readwrite');
             const keys = await deleteByIndexInTx(tx.objectStore('graphs'), 'folderId', folderId);
             await txDone(tx);
+            notifyCoreMutation('graphs');
             return keys;
         },
 
@@ -169,6 +191,7 @@
             const tx = db.transaction('ctl_docs', 'readwrite');
             const keys = await deleteByIndexInTx(tx.objectStore('ctl_docs'), 'folderId', folderId);
             await txDone(tx);
+            notifyCoreMutation('ctl_docs');
             return keys;
         },
 

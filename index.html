@@ -493,13 +493,112 @@
         </div>
     </div>
 
-    <div id="auth-modal" class="modal-wrapper"><div class="modal-box" style="width:420px;"><h3 class="modal-title">👤 Tài khoản Người dùng (Tượng trưng)</h3><p id="auth-status-text" style="font-size:12.5px; opacity:0.85; line-height:1.5; margin-top:0;"></p><div class="form-group" style="margin-bottom:8px;"><label>Tên hiển thị</label><input type="text" id="auth-display-name" class="modal-input" style="margin:0;" placeholder="VD: Tác giả"></div><div class="form-group" style="margin-bottom:10px;"><label>Gmail dự kiến (chưa kết nối OAuth)</label><input type="email" id="auth-email" class="modal-input" style="margin:0;" placeholder="name@gmail.com"></div><div class="modal-buttons" style="justify-content:space-between;"><button id="btn-auth-logout" class="btn-danger" style="display:none;" onclick="HomePortal.logoutAuthDemo()">Đăng xuất</button><div style="display:flex; gap:8px; margin-left:auto;"><button onclick="document.getElementById('auth-modal').style.display='none'">Đóng</button><button class="btn-primary" onclick="HomePortal.saveAuthDemo()">Lưu cục bộ</button></div></div></div></div>
+    <!-- MODAL ĐĂNG NHẬP & TỰ ĐỘNG SAO LƯU GOOGLE DRIVE (drive.file) -->
+    <div id="auth-modal" class="modal-wrapper">
+        <div class="modal-box" style="width:490px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <h3 class="modal-title" style="margin:0;">☁️ Google Drive Auto-Sync (<code>drive.file</code>)</h3>
+                <button onclick="document.getElementById('auth-modal').style.display='none'" style="padding:2px 8px;">✕</button>
+            </div>
+
+            <div id="drive-status-banner" class="drive-status-box">Đang tải trạng thái...</div>
+
+            <!-- Khối thao tác Đăng nhập & Đồng bộ -->
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+                <button id="btn-drive-connect" class="btn-primary" style="flex:1;" onclick="DriveSync.connectGoogle(false)">🔐 Đăng nhập Google Drive</button>
+                <button id="btn-drive-switch" style="display:none;" onclick="DriveSync.connectGoogle(true)" title="Chọn tài khoản Google khác">🔁 Đổi TK</button>
+                <button id="btn-drive-logout" class="btn-danger" style="display:none;" onclick="DriveSync.disconnectGoogle()">Đăng xuất</button>
+            </div>
+
+            <div class="drive-action-grid">
+                <button id="btn-drive-push" class="btn-action" onclick="DriveSync.syncNow({ interactive: true })">⬆ Sao lưu lên Drive ngay</button>
+                <button id="btn-drive-pull" onclick="DriveSync.pullFromDrive(false)">⬇ Tải bản từ Drive về</button>
+            </div>
+
+            <hr style="border:none; border-top:1px dashed var(--border); margin:12px 0;">
+
+            <!-- Khối cấu hình Client ID & Tự động đồng bộ -->
+            <div class="drive-origin-box">
+                <div>
+                    <div style="font-size:11px; opacity:0.75;">Authorized JavaScript origin của trang này:</div>
+                    <code id="drive-current-origin"></code>
+                </div>
+                <button style="padding:4px 8px; font-size:11px; flex-shrink:0;" onclick="DriveSync.copyCurrentOrigin()">📋 Copy</button>
+            </div>
+
+            <div class="form-group" style="margin-bottom:8px;">
+                <label>Google OAuth Client ID (tự dán, lưu cục bộ trên máy này)</label>
+                <input type="text" id="drive-client-id-input" class="modal-input" style="margin:0; font-size:12.5px;" spellcheck="false" autocomplete="off" placeholder="xxxxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com">
+            </div>
+
+            <div class="form-row" style="margin-bottom:8px;">
+                <div class="form-group">
+                    <label>Tên thiết bị này (để nhận diện khi đồng bộ)</label>
+                    <input type="text" id="drive-device-name-input" class="modal-input" style="margin:0;" placeholder="VD: PC Windows, iPhone 8...">
+                </div>
+                <div class="form-group" style="max-width:165px;">
+                    <label>Độ trễ tự đồng bộ</label>
+                    <select id="drive-debounce-select" class="modal-input" style="margin:0;">
+                        <option value="30">30 giây sau khi sửa</option>
+                        <option value="45">45 giây (Khuyên dùng)</option>
+                        <option value="60">60 giây (Tiết kiệm pin)</option>
+                        <option value="120">2 phút</option>
+                        <option value="0">Chỉ bấm tay (Tắt auto)</option>
+                    </select>
+                </div>
+            </div>
+
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; cursor:pointer;">
+                <input type="checkbox" id="drive-auto-sync-chk" checked>
+                <b>Tự động sao lưu cốt lõi (<code>core-all</code>) khi có mạng</b>
+            </label>
+            <p style="font-size:11.5px; opacity:0.76; margin:0 0 10px 0; line-height:1.45;">
+                File được lưu vào thư mục <b>MindHub_Backups/mindhub_core_latest.zip</b> trên Google Drive của bạn (tự giữ lịch sử phiên bản 30 ngày của Drive). Luôn hoãn nén nếu bạn đang gõ chữ để không gây lag.
+            </p>
+
+            <div class="modal-buttons" style="justify-content:space-between;">
+                <button onclick="document.getElementById('auth-modal').style.display='none'; openBackupCenter('full-web')">📦 Sao lưu thủ công (.zip)</button>
+                <div style="display:flex; gap:6px;">
+                    <button onclick="document.getElementById('auth-modal').style.display='none'">Đóng</button>
+                    <button class="btn-primary" onclick="DriveSync.saveDriveSettingsFromModal()">💾 Lưu cài đặt</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL GIẢI QUYẾT XUNG ĐỘT ĐỒNG BỘ ĐA THIẾT BỊ -->
+    <div id="drive-conflict-modal" class="modal-wrapper">
+        <div class="modal-box" style="width:520px;">
+            <h3 class="modal-title" style="color:#f59e0b;">⚠️ Phát hiện bản mới hơn trên Google Drive</h3>
+            <p style="font-size:12.5px; opacity:0.86; margin-top:0; line-height:1.5;">
+                Một thiết bị khác đã đẩy dữ liệu lên Google Drive sau lần đồng bộ gần nhất của máy này. Để tránh mất dữ liệu, hãy chọn hướng xử lý:
+            </p>
+            <div class="drive-conflict-grid">
+                <div class="drive-conflict-card">
+                    <h4>☁️ Bản trên Google Drive</h4>
+                    <div id="drive-conflict-remote"></div>
+                </div>
+                <div class="drive-conflict-card">
+                    <h4>💻 Bản trên máy này</h4>
+                    <div id="drive-conflict-local"></div>
+                </div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px; margin-top:12px;">
+                <button class="btn-primary" onclick="DriveSync.resolveConflict('pull')">⬇ Tải bản mới từ Google Drive về máy này (Giữ nguyên giao diện máy)</button>
+                <button class="btn-warning" onclick="DriveSync.resolveConflict('push')">⬆ Đẩy bản máy này lên ghi đè Google Drive</button>
+                <div style="display:flex; gap:8px;">
+                    <button style="flex:1;" onclick="DriveSync.resolveConflict('manual-export')">📦 Xuất .zip máy này dự phòng trước</button>
+                    <button onclick="DriveSync.resolveConflict('cancel')">Để sau</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div id="ou-editor-modal" class="modal-wrapper"><div class="modal-box" style="width:430px;"><h3 id="ou-modal-title" class="modal-title">➕ Tạo OU mới</h3><div style="display:flex; justify-content:center; margin:8px 0;"><div id="ou-icon-preview" style="width:96px; height:96px; border:1px dashed var(--border); border-radius:14px; display:flex; align-items:center; justify-content:center; padding:6px; background:repeating-conic-gradient(#cbd5e1 0% 25%, #f8fafc 0% 50%) 50% / 14px 14px;"></div></div><div style="display:flex; gap:8px; justify-content:center; margin-bottom:12px;"><button class="btn-primary" onclick="HomePortal.pickOUIcon()">⬆ Up icon trong suốt</button><button onclick="HomePortal.resetOUIcon()">↺ Mặc định</button></div><div class="form-group" style="margin-bottom:10px;"><label>Tên OU</label><input type="text" id="ou-name-input" class="modal-input" style="margin:0;" placeholder="VD: Thế giới A..."></div><label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:10px; cursor:pointer;"><input type="checkbox" id="ou-pinned-input" checked> Ghim lên Trang chủ (tối đa 5 OU)</label><div class="form-group" style="margin-bottom:10px;"><label>Cỡ icon chung: <b id="ou-icon-size-val">88px</b></label><input type="range" id="ou-icon-size-input" min="64" max="150" step="4" oninput="document.getElementById('ou-icon-size-val').innerText = this.value + 'px'"></div><div class="modal-buttons" style="justify-content:space-between;"><button id="btn-ou-delete" class="btn-danger" style="display:none;" onclick="HomePortal.deleteEditingOU()">🗑 Xóa OU</button><div style="display:flex; gap:8px; margin-left:auto;"><button onclick="document.getElementById('ou-editor-modal').style.display='none'">Hủy</button><button class="btn-primary" onclick="HomePortal.saveOUModal()">Lưu OU</button></div></div></div></div>
 
     <div id="more-ous-modal" class="modal-wrapper"><div class="modal-box" style="width:480px;"><div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;"><h3 class="modal-title" style="margin:0;">📂 Các OU khác</h3><button onclick="document.getElementById('more-ous-modal').style.display='none'" style="padding:2px 8px;">✕</button></div><label style="display:flex; align-items:center; gap:6px; font-size:12px; margin-bottom:10px; cursor:pointer;"><input type="checkbox" id="chk-show-all-ous" onchange="HomePortal.renderMoreOUsList()"> Hiển thị tất cả OU</label><div id="more-ous-list" class="custom-scroll" style="max-height:55dvh; overflow-y:auto;"></div><div class="modal-buttons"><button class="btn-primary" onclick="HomePortal.openOUModal(null)">+ Tạo OU mới</button><button onclick="document.getElementById('more-ous-modal').style.display='none'">Đóng</button></div></div></div>
 
-    <div id="backup-center-modal" class="modal-wrapper"><div class="modal-box" style="width:760px;"><div style="display:flex; justify-content:space-between; align-items:center;"><h3 class="modal-title" style="margin:0;">📦 Trung tâm Sao lưu &amp; Khôi phục 3 Tầng (.zip)</h3><button onclick="closeBackupCenter()" style="padding:2px 8px;">✕</button></div><div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-size:13px;"><b>🎯 OU mục tiêu (Tầng 2 &amp; 3):</b><select id="backup-target-ou-select" style="flex:1; min-width:160px; padding:5px 8px; border-radius:6px; border:1px solid var(--border);"></select></div><div class="backup-grid"><div id="backup-card-full-web" class="backup-card"><div><h4>🌍 Tầng 1A · Toàn bộ Web (Full)</h4><p>Trang chủ, giao diện, Từ điển toàn web, mọi OU, 4 chuyên mục và toàn bộ ảnh/tệp.</p></div><div class="backup-card-actions"><button class="btn-primary" onclick="triggerExportBackup('full-web')">⬇ Sao lưu Full</button><button onclick="triggerImportBackup('any')">⬆ Khôi phục Thông minh</button></div></div><div id="backup-card-core-all" class="backup-card"><div><h4>☁️ Tầng 1B · Cốt lõi Mọi OU (Chuẩn Drive)</h4><p>Nội dung cốt lõi toàn bộ các OU (gồm Theme/Core Components) + Bảng Viết Tắt (không giao diện).</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-all')">⬇ Xuất Cốt lõi</button><button onclick="triggerImportBackup('core-all')">⬆ Nhập Cốt lõi</button></div></div><div id="backup-card-core-ou" class="backup-card"><div><h4>🪐 Tầng 2 · Cốt lõi 1 OU</h4><p>Dữ liệu 4 chuyên mục của đúng OU đang chọn (không giao diện, không ảnh hưởng OU khác).</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-ou')">⬇ Sao lưu OU</button><button onclick="triggerImportBackup('core-ou')">⬆ Khôi phục OU</button></div></div><div id="backup-card-core-mindgraph" class="backup-card"><div><h4>🧠 Tầng 3 · Cốt lõi Mindgraph</h4><p>Thư mục, Đồ thị &amp; ảnh trong node (không giao diện).</p><label style="display:flex; align-items:center; gap:5px; font-size:11.5px; margin-top:4px; cursor:pointer;"><input type="checkbox" id="chk-mg-include-glossary" checked> Kèm Bảng viết tắt</label></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-mindgraph')">⬇ Xuất</button><button onclick="triggerImportBackup('core-mindgraph')">⬆ Nhập</button></div></div><div id="backup-card-core-mindflow" class="backup-card"><div><h4>🌊 Tầng 3 · Cốt lõi Mindflow</h4><p>Rootflow, Lịch sử sửa, Theme (Từ điển), Core Components/Descriptions &amp; tệp đính kèm.</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-mindflow')">⬇ Xuất</button><button onclick="triggerImportBackup('core-mindflow')">⬆ Nhập</button></div></div><div id="backup-card-core-cometolive" class="backup-card"><div><h4>✍️ Tầng 3 · Cốt lõi Come to live</h4><p>Thư mục, Tài liệu soạn thảo &amp; ảnh trong tài liệu của OU.</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-cometolive')">⬇ Xuất</button><button onclick="triggerImportBackup('core-cometolive')">⬆ Nhập</button></div></div><div id="backup-card-core-lorenet" class="backup-card"><div><h4>🌐 Tầng 3 · Cốt lõi Lorenet</h4><p>Dữ liệu cốt lõi Lorenet của OU đang chọn (cấu trúc mở).</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-lorenet')">⬇ Xuất</button><button onclick="triggerImportBackup('core-lorenet')">⬆ Nhập</button></div></div></div><div class="modal-buttons"><button onclick="closeBackupCenter()">Đóng</button></div></div></div>
+    <div id="backup-center-modal" class="modal-wrapper"><div class="modal-box" style="width:760px;"><div style="display:flex; justify-content:space-between; align-items:center;"><h3 class="modal-title" style="margin:0;">📦 Sao lưu Thủ công 3 Tầng (.zip)</h3><button onclick="closeBackupCenter()" style="padding:2px 8px;">✕</button></div><div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; padding:8px 10px; border-radius:8px; border:1px solid var(--border); font-size:13px;"><b>🎯 OU mục tiêu (Tầng 2 &amp; 3):</b><select id="backup-target-ou-select" style="flex:1; min-width:160px; padding:5px 8px; border-radius:6px; border:1px solid var(--border);"></select></div><div class="backup-grid"><div id="backup-card-full-web" class="backup-card"><div><h4>🌍 Tầng 1A · Toàn bộ Web (Full)</h4><p>Trang chủ, giao diện, Từ điển toàn web, mọi OU, 4 chuyên mục và toàn bộ ảnh/tệp.</p></div><div class="backup-card-actions"><button class="btn-primary" onclick="triggerExportBackup('full-web')">⬇ Sao lưu Full</button><button onclick="triggerImportBackup('any')">⬆ Khôi phục Thông minh</button></div></div><div id="backup-card-core-all" class="backup-card"><div><h4>☁️ Tầng 1B · Cốt lõi Mọi OU (Chuẩn Drive)</h4><p>Nội dung cốt lõi toàn bộ các OU (gồm Theme/Core Components) + Bảng Viết Tắt (không giao diện).</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-all')">⬇ Xuất Cốt lõi</button><button onclick="triggerImportBackup('core-all')">⬆ Nhập Cốt lõi</button></div></div><div id="backup-card-core-ou" class="backup-card"><div><h4>🪐 Tầng 2 · Cốt lõi 1 OU</h4><p>Dữ liệu 4 chuyên mục của đúng OU đang chọn (không giao diện, không ảnh hưởng OU khác).</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-ou')">⬇ Sao lưu OU</button><button onclick="triggerImportBackup('core-ou')">⬆ Khôi phục OU</button></div></div><div id="backup-card-core-mindgraph" class="backup-card"><div><h4>🧠 Tầng 3 · Cốt lõi Mindgraph</h4><p>Thư mục, Đồ thị &amp; ảnh trong node (không giao diện).</p><label style="display:flex; align-items:center; gap:5px; font-size:11.5px; margin-top:4px; cursor:pointer;"><input type="checkbox" id="chk-mg-include-glossary" checked> Kèm Bảng viết tắt</label></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-mindgraph')">⬇ Xuất</button><button onclick="triggerImportBackup('core-mindgraph')">⬆ Nhập</button></div></div><div id="backup-card-core-mindflow" class="backup-card"><div><h4>🌊 Tầng 3 · Cốt lõi Mindflow</h4><p>Rootflow, Lịch sử sửa, Theme (Từ điển), Core Components/Descriptions &amp; tệp đính kèm.</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-mindflow')">⬇ Xuất</button><button onclick="triggerImportBackup('core-mindflow')">⬆ Nhập</button></div></div><div id="backup-card-core-cometolive" class="backup-card"><div><h4>✍️ Tầng 3 · Cốt lõi Come to live</h4><p>Thư mục, Tài liệu soạn thảo &amp; ảnh trong tài liệu của OU.</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-cometolive')">⬇ Xuất</button><button onclick="triggerImportBackup('core-cometolive')">⬆ Nhập</button></div></div><div id="backup-card-core-lorenet" class="backup-card"><div><h4>🌐 Tầng 3 · Cốt lõi Lorenet</h4><p>Dữ liệu cốt lõi Lorenet của OU đang chọn (cấu trúc mở).</p></div><div class="backup-card-actions"><button class="btn-action" onclick="triggerExportBackup('core-lorenet')">⬇ Xuất</button><button onclick="triggerImportBackup('core-lorenet')">⬆ Nhập</button></div></div></div><div class="modal-buttons"><button onclick="closeBackupCenter()">Đóng</button></div></div></div>
 
     <div id="home-bg-modal" class="modal-wrapper"><div class="modal-box" style="width:440px;"><h3 class="modal-title">🎨 Nền &amp; Lớp phủ</h3><div class="form-row"><div class="form-group"><label>Màu nền</label><input type="color" id="hb-bg-color" oninput="HomePortal.previewBg()" style="width:100%; height:36px; border:none; cursor:pointer;"></div><div class="form-group"><label>Ảnh nền</label><div style="display:flex; gap:6px;"><button class="btn-primary" style="flex:1;" onclick="HomePortal.pickBgImage()">⬆ Up ảnh</button><button class="btn-danger" onclick="HomePortal.clearBgImage()">Xóa</button></div></div></div><div class="form-group" style="margin-bottom:8px;"><label>Độ nhòe ảnh (Blur): <b id="hb-blur-val">0px</b></label><input type="range" id="hb-blur" min="0" max="25" step="0.5" oninput="HomePortal.previewBg()"></div><div class="form-group" style="margin-bottom:8px;"><label>Độ rõ/mờ ảnh (Opacity): <b id="hb-bg-opacity-val">100%</b></label><input type="range" id="hb-bg-opacity" min="0" max="1" step="0.02" oninput="HomePortal.previewBg()"></div><hr style="border:none; border-top:1px dashed var(--border); margin:10px 0;"><div class="form-row"><div class="form-group"><label>Màu lớp phủ</label><input type="color" id="hb-overlay-color" oninput="HomePortal.previewBg()" style="width:100%; height:36px; border:none; cursor:pointer;"></div><div class="form-group"><label>Độ mờ lớp phủ: <b id="hb-overlay-opacity-val">45%</b></label><input type="range" id="hb-overlay-opacity" min="0" max="1" step="0.01" oninput="HomePortal.previewBg()"></div></div><div class="modal-buttons"><button onclick="HomePortal.cancelBgModal()">Hủy</button><button class="btn-primary" onclick="HomePortal.saveBgModal()">Lưu nền</button></div></div></div>
 
@@ -613,6 +712,7 @@
     <script src="./docx-utils.js"></script>
     <script src="./migrations.js"></script>
     <script src="./backup.js"></script>
+    <script src="./drive-sync.js"></script>
     <script src="./abbreviations.js"></script>
     <script src="./dictionary.js"></script>
     <script src="./home.js"></script>

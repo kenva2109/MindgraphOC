@@ -999,3 +999,83 @@ body.fast-typing-mode #ctl-editor {
     box-shadow: none !important;
     transition: none !important;
 }
+
+
+/* =========================================================
+   v8: GOOGLE DRIVE AUTO-SYNC UI & STATUS INDICATORS
+   ========================================================= */
+.drive-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    vertical-align: middle;
+}
+.drive-dot.ok { background: #10b981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.7); }
+.drive-dot.warn { background: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.7); }
+.drive-dot.syncing { background: #3b82f6; animation: drivePulse 1s infinite ease-in-out; }
+.drive-dot.off { background: #94a3b8; }
+
+@keyframes drivePulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.35); opacity: 0.55; }
+}
+
+.drive-status-box {
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 13px;
+    line-height: 1.45;
+    margin-bottom: 12px;
+}
+.drive-origin-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    border: 1px dashed var(--border);
+    background: var(--bg);
+    font-size: 12px;
+    margin-bottom: 10px;
+}
+.drive-origin-box code {
+    font-family: Consolas, Monaco, monospace;
+    font-size: 12px;
+    word-break: break-all;
+}
+.drive-action-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 10px 0;
+}
+@media (max-width: 480px) {
+    .drive-action-grid { grid-template-columns: 1fr; }
+}
+.drive-conflict-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 10px 0;
+}
+@media (max-width: 560px) {
+    .drive-conflict-grid { grid-template-columns: 1fr; }
+}
+.drive-conflict-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: var(--bg);
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-line;
+}
+.drive-conflict-card h4 {
+    margin: 0 0 6px 0;
+    font-size: 13px;
+}
