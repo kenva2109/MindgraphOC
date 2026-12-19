@@ -42,23 +42,25 @@
     }
 
     async function exportFullWebBackup() {
-        const [homeConfig, userProfile, globalAbbr, legacyKeywords, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
+        const [homeConfig, userProfile, globalAbbr, legacyKeywords, globalStickers, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
             MindGraphDB.getSetting('homeConfig', MigrationEngine.DEFAULT_HOME_CONFIG),
             MindGraphDB.getSetting('userProfile', MigrationEngine.DEFAULT_USER_PROFILE),
             MindGraphDB.getSetting('globalAbbr', []),
             MindGraphDB.getSetting('legacyKeywords', []),
+            MindGraphDB.getSetting('globalStickers', []),
             MindGraphDB.getAllOUs(), MindGraphDB.getAllFolders(), MindGraphDB.getAllGraphs(),
             MindGraphDB.getAllMindflowItems(), MindGraphDB.getAllMindflowThemes(),
             MindGraphDB.getAllCtlFolders(), MindGraphDB.getAllCtlDocs(), MindGraphDB.getAllLorenetRecords()
         ]);
-        const payload = { homeConfig: MigrationEngine.normalizeHomeConfig(homeConfig), userProfile, globalAbbr, legacyKeywords, ous, mindgraph: { folders, graphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
+        const payload = { homeConfig: MigrationEngine.normalizeHomeConfig(homeConfig), userProfile, globalAbbr, legacyKeywords, globalStickers, ous, mindgraph: { folders, graphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
         return await buildAndDownloadZip('full-web', true, payload, MigrationEngine.extractMediaIdsDeep(payload), 'MindHub_FullBackup', { ous: ous.length, graphs: graphs.length, mindflowItems: mindflowItems.length, ctlDocs: ctlDocs.length, lorenetRecords: lorenetRecords.length });
     }
 
     async function buildCoreAllBackupBlob() {
-        const [globalAbbr, legacyKeywords, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
+        const [globalAbbr, legacyKeywords, globalStickers, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords] = await Promise.all([
             MindGraphDB.getSetting('globalAbbr', []),
             MindGraphDB.getSetting('legacyKeywords', []),
+            MindGraphDB.getSetting('globalStickers', []),
             MindGraphDB.getAllOUs(), MindGraphDB.getAllFolders(), MindGraphDB.getAllGraphs(),
             MindGraphDB.getAllMindflowItems(), MindGraphDB.getAllMindflowThemes(),
             MindGraphDB.getAllCtlFolders(), MindGraphDB.getAllCtlDocs(), MindGraphDB.getAllLorenetRecords()
@@ -66,7 +68,7 @@
         const coreOUs = ous.map((o, i) => MigrationEngine.stripOUToCore(o, i));
         const coreFolders = folders.map((f, i) => MigrationEngine.stripFolderToCore(f, i));
         const coreGraphs = graphs.map((g, i) => MigrationEngine.stripGraphToCore(g, i));
-        const payload = { globalAbbr, legacyKeywords, ous: coreOUs, mindgraph: { folders: coreFolders, graphs: coreGraphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
+        const payload = { globalAbbr, legacyKeywords, globalStickers, ous: coreOUs, mindgraph: { folders: coreFolders, graphs: coreGraphs }, mindflow: { items: mindflowItems, themes: mindflowThemes }, cometolive: { folders: ctlFolders, docs: ctlDocs }, lorenet: { records: lorenetRecords } };
         return await buildZipBlob('core-all', false, payload, MigrationEngine.extractMediaIdsDeep(payload), { ous: coreOUs.length, graphs: coreGraphs.length, mindflowItems: mindflowItems.length, ctlDocs: ctlDocs.length, lorenetRecords: lorenetRecords.length });
     }
 
@@ -193,7 +195,7 @@
         const all = await Promise.all([
             MindGraphDB.getSetting('homeConfig', null), MindGraphDB.getSetting('userProfile', null), MindGraphDB.getAllOUs(),
             MindGraphDB.getAllFolders(), MindGraphDB.getAllGraphs(), MindGraphDB.getAllMindflowItems(), MindGraphDB.getAllMindflowThemes(),
-            MindGraphDB.getAllCtlFolders(), MindGraphDB.getAllCtlDocs(), MindGraphDB.getAllLorenetRecords(), MindGraphDB.getSetting('clipboard', null)
+            MindGraphDB.getAllCtlFolders(), MindGraphDB.getAllCtlDocs(), MindGraphDB.getAllLorenetRecords(), MindGraphDB.getSetting('clipboard', null), MindGraphDB.getSetting('globalStickers', [])
         ]);
         [...all, extraWorkingGraph].forEach((x) => MigrationEngine.extractMediaIdsDeep(x, used));
         return used;

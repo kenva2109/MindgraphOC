@@ -4,10 +4,10 @@
     let mfItems = [], mfThemes = [], mfUI = MigrationEngine.createDefaultMindflowUI();
 
     let flowFilter = { year: '', month: '', day: '' }, flowDisplayLimit = 100;
-    let rootPendingAttachments = [], rootPendingLinks = [];
+    let rootPendingAttachments = [], rootPendingLinks = [], rootPendingStickers = [];
 
     let activeThemeId = null, themeFilter = { year: '', month: '', day: '' }, themeDisplayLimit = 100;
-    let themePendingAttachments = [], themePendingLinks = [];
+    let themePendingAttachments = [], themePendingLinks = [], themePendingStickers = [];
     let themeFlowCollapsed = false, themeCoreCollapsed = false, themeCoreDirty = false, themeCoreSaveTimer = null, coreSavedRange = null;
     let expandedComponentIds = new Set(), activeCoreCompId = null;
     let flowFilterVisible = false, themeFilterVisible = false, coreFormatBarVisible = false;
@@ -17,6 +17,7 @@
     let composeResizeRaf = null;
     let editingMsgId = null, addThemeMsgId = null, editingLandingNoteIdx = null;
     let activeAppearTarget = null, appearBackup = null, pendingAppearBgRef = '';
+    let activeLightboxMediaId = null, activeLightboxName = '';
 
 
     function autoResizeComposeEl(el) {
@@ -96,10 +97,10 @@
     async function flushSave() { if (themeCoreDirty && activeThemeId) await saveThemeCore(true); }
 
     async function onEnter(ouId) {
-        await flushSave(); hideContextMenu(); exitBulkSelectMode(true);
+        await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker();
         activeOuId = ouId; flowFilter = { year: '', month: '', day: '' }; themeFilter = { year: '', month: '', day: '' };
         flowDisplayLimit = 100; themeDisplayLimit = 100;
-        rootPendingAttachments = []; rootPendingLinks = []; themePendingAttachments = []; themePendingLinks = [];
+        rootPendingAttachments = []; rootPendingLinks = []; rootPendingStickers = []; themePendingAttachments = []; themePendingLinks = []; themePendingStickers = [];
         const ou = await MindGraphDB.getOU(ouId); if (!ou) return;
         const badge = document.getElementById('mf-ou-badge'); if (badge) badge.innerText = ou.name;
         mfUI = MigrationEngine.normalizeMindflowUI(ou.mindflowUI);
@@ -125,7 +126,7 @@
         if (!fromHistory && currentSubView !== sub && typeof global.pushCurrentStateToHistory === 'function') {
             global.pushCurrentStateToHistory();
         }
-        await flushSave(); hideContextMenu(); exitBulkSelectMode(true);
+        await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker();
         if (global.RichImageTools) global.RichImageTools.deselectRichImage();
         currentSubView = sub;
 
@@ -331,12 +332,26 @@
         const themeBadges = (msg.themeIds || []).map((tid) => themeMap.get(tid)).filter((t) => t && !t.isSystemHighlight)
             .map((t) => `<span class="mf-theme-chip">#${global.escapeHtml(t.name)}</span>`).join('');
 
+
+        let stickersHtml = '';
+        if (Array.isArray(msg.stickers) && msg.stickers.length > 0) {
+            const stParts = await Promise.all(msg.stickers.map(async (st) => {
+                if (!st || !st.mediaId) return '';
+                const url = await global.resolveMediaUrl('media://' + st.mediaId);
+                return url
+                    ? `<img class="mf-msg-sticker" src="${url}" alt="${global.escapeHtml(st.name || 'sticker')}" title="${global.escapeHtml(st.name || 'Sticker')}" onclick="event.stopPropagation(); Mindflow.openImageLightbox('${st.mediaId}', '${global.escapeHtml(st.name || 'sticker')}')">`
+                    : '';
+            }));
+            const validSt = stParts.filter(Boolean).join('');
+            if (validSt) stickersHtml = `<div class="mf-msg-stickers">${validSt}</div>`;
+        }
+
         let attachmentsHtml = '';
         if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
             const parts = await Promise.all(msg.attachments.map(async (att) => {
                 if (att.kind === 'image') {
                     const url = await global.resolveMediaUrl('media://' + att.mediaId);
-                    return url ? `<img class="mf-msg-img" src="${url}" alt="${global.escapeHtml(att.name || 'image')}" onclick="event.stopPropagation(); Mindflow.openImageLightbox('${att.mediaId}')">` : '';
+                    return url ? `<img class="mf-msg-img" src="${url}" alt="${global.escapeHtml(att.name || 'image')}" onclick="event.stopPropagation(); Mindflow.openImageLightbox('${att.mediaId}', '${global.escapeHtml(att.name || '')}')">` : '';
                 }
                 return `<div class="mf-file-chip" onclick="event.stopPropagation(); Mindflow.downloadAttachment('${att.mediaId}', '${global.escapeHtml(att.name || 'file')}')"><span>📎 ${global.escapeHtml(att.name || 'Tệp')}</span><small>(${global.formatBytes(att.size || 0)}) ⬇</small></div>`;
             }));
@@ -366,6 +381,7 @@
                     <button class="mf-msg-dots-btn" title="Tùy chọn" onclick="event.stopPropagation(); Mindflow.openContextMenuAtEl(this, '${msg.id}', '${source}')">⋮</button>
                 </div>
                 ${msg.content ? `<div class="mf-msg-body">${linkifyText(msg.content)}</div>` : ''}
+                ${stickersHtml}
                 ${attachmentsHtml}
                 ${linksHtml}
                 ${themeBadges ? `<div class="mf-msg-themes">${themeBadges}</div>` : ''}
@@ -434,28 +450,81 @@
 
     function getPendingArrays(target) {
         return target === 'flow'
-            ? { atts: rootPendingAttachments, links: rootPendingLinks, barId: 'mf-pending-bar', inputId: 'mf-compose-input' }
-            : { atts: themePendingAttachments, links: themePendingLinks, barId: 'mf-tf-pending-bar', inputId: 'mf-tf-compose-input' };
+            ? { atts: rootPendingAttachments, links: rootPendingLinks, stickers: rootPendingStickers, barId: 'mf-pending-bar', inputId: 'mf-compose-input' }
+            : { atts: themePendingAttachments, links: themePendingLinks, stickers: themePendingStickers, barId: 'mf-tf-pending-bar', inputId: 'mf-tf-compose-input' };
     }
 
     function renderPendingChips(target) {
-        const { atts, links, barId } = getPendingArrays(target), box = document.getElementById(barId);
+        const { atts, links, stickers, barId } = getPendingArrays(target), box = document.getElementById(barId);
         if (!box) return;
-        if (atts.length === 0 && links.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
+        if (atts.length === 0 && links.length === 0 && stickers.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
         box.style.display = 'flex';
-        box.innerHTML = atts.map((a, i) => `<span class="mf-pending-chip">${a.kind === 'image' ? '🖼' : '📎'} ${global.escapeHtml(a.name)} <button onclick="Mindflow.removePending('${target}', 'att', ${i})">✕</button></span>`).join('') +
+        box.innerHTML =
+            stickers.map((s, i) => `<span class="mf-pending-chip">😊 ${global.escapeHtml(s.name || 'Sticker')} <button onclick="Mindflow.removePending('${target}', 'sticker', ${i})">✕</button></span>`).join('') +
+            atts.map((a, i) => `<span class="mf-pending-chip">${a.kind === 'image' ? '🖼' : '📎'} ${global.escapeHtml(a.name)} <button onclick="Mindflow.removePending('${target}', 'att', ${i})">✕</button></span>`).join('') +
             links.map((l, i) => `<span class="mf-pending-chip">🔗 ${global.escapeHtml(l.label || l.url)} <button onclick="Mindflow.removePending('${target}', 'link', ${i})">✕</button></span>`).join('');
     }
-    function removePending(target, type, idx) { const p = getPendingArrays(target); if (type === 'att') p.atts.splice(idx, 1); else p.links.splice(idx, 1); renderPendingChips(target); }
+
+    function removePending(target, type, idx) {
+        const p = getPendingArrays(target);
+        if (type === 'att') p.atts.splice(idx, 1);
+        else if (type === 'sticker') p.stickers.splice(idx, 1);
+        else p.links.splice(idx, 1);
+        renderPendingChips(target);
+    }
+
+    function addPendingSticker(target, stickerPayload) {
+        getPendingArrays(target).stickers.push(stickerPayload);
+        renderPendingChips(target);
+    }
+
+    async function sendStickerMessage(target, stickerPayload) {
+        const now = Date.now();
+        let themeIds = [], highlighted = false;
+        if (target === 'theme' && activeThemeId) {
+            const activeTh = mfThemes.find((t) => t.id === activeThemeId);
+            if (activeTh) { themeIds = [activeTh.id]; if (activeTh.isSystemHighlight) highlighted = true; }
+        }
+        const msg = {
+            id: 'mf_' + now + '_' + Math.random().toString(36).slice(2, 6),
+            ouId: activeOuId,
+            content: '',
+            stickers: [MigrationEngine.deepClone(stickerPayload)],
+            attachments: [],
+            links: [],
+            themeIds, highlighted,
+            createdAt: now, timestamp: now, updatedAt: now, history: []
+        };
+        await MindGraphDB.putMindflowItem(msg);
+        mfItems.push(msg);
+        if (target === 'flow') { populateTimeFilter('flow'); await renderFlowStream(true); }
+        else { renderThemeSelector(); populateTimeFilter('theme'); await renderThemeFlowStream(true); }
+    }
 
     function pickComposerImage(target) {
-        const picker = document.getElementById('imagePicker');
+        const picker = document.getElementById('multiImagePicker');
         picker.onchange = async (e) => {
-            const file = e.target.files[0]; picker.value = ''; if (!file) return;
+            const files = Array.from(e.target.files || []);
+            picker.value = '';
+            if (files.length === 0) return;
             try {
-                const { mediaId } = await global.resizeAndStoreImageFile(file, 1600, true);
-                getPendingArrays(target).atts.push({ id: 'att_' + Date.now(), mediaId, name: file.name || 'image.webp', mimeType: 'image/webp', size: file.size || 0, kind: 'image' });
+                if (files.length > 1) global.showToast(`Đang nén ${files.length} ảnh (≤ 500KB)...`);
+                const targetAtts = getPendingArrays(target).atts;
+                let added = 0;
+                for (const file of files) {
+                    const res = await global.resizeAndStoreImageFile(file, 1600, false);
+                    targetAtts.push({
+                        id: 'att_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                        mediaId: res.mediaId,
+                        name: res.name || file.name || 'image.jpg',
+                        mimeType: res.mimeType || 'image/jpeg',
+                        size: res.size || 0,
+                        kind: 'image'
+                    });
+                    added++;
+                }
                 renderPendingChips(target);
+                if (added > 1) global.showToast(`Đã thêm ${added} ảnh (đã nén ≤ 500KB)!`);
             } catch (err) { global.openModalAlert('Lỗi đính kèm ảnh: ' + err.message); }
         };
         picker.click();
@@ -464,12 +533,38 @@
     function pickComposerFile(target) {
         const picker = document.getElementById('mfFilePicker');
         picker.onchange = async (e) => {
-            const file = e.target.files[0]; picker.value = ''; if (!file) return;
+            const files = Array.from(e.target.files || []);
+            picker.value = '';
+            if (files.length === 0) return;
             try {
-                const isImg = file.type && file.type.startsWith('image/');
-                const mediaId = isImg ? (await global.resizeAndStoreImageFile(file, 1600, true)).mediaId : await MindGraphDB.putMedia(file, null, file.name);
-                getPendingArrays(target).atts.push({ id: 'att_' + Date.now(), mediaId, name: file.name || 'file', mimeType: file.type || 'application/octet-stream', size: file.size || 0, kind: isImg ? 'image' : 'file' });
-                renderPendingChips(target); global.showToast(`Đã đính kèm "${file.name}"`);
+                if (files.length > 1) global.showToast(`Đang xử lý ${files.length} tệp...`);
+                const targetAtts = getPendingArrays(target).atts;
+                for (const file of files) {
+                    const isImg = file.type && file.type.startsWith('image/');
+                    if (isImg) {
+                        const res = await global.resizeAndStoreImageFile(file, 1600, false);
+                        targetAtts.push({
+                            id: 'att_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                            mediaId: res.mediaId,
+                            name: res.name || file.name || 'image.jpg',
+                            mimeType: res.mimeType || 'image/jpeg',
+                            size: res.size || 0,
+                            kind: 'image'
+                        });
+                    } else {
+                        const mediaId = await MindGraphDB.putMedia(file, null, file.name);
+                        targetAtts.push({
+                            id: 'att_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                            mediaId,
+                            name: file.name || 'file',
+                            mimeType: file.type || 'application/octet-stream',
+                            size: file.size || 0,
+                            kind: 'file'
+                        });
+                    }
+                }
+                renderPendingChips(target);
+                global.showToast(files.length > 1 ? `Đã đính kèm ${files.length} tệp!` : `Đã đính kèm "${files[0].name}"`);
             } catch (err) { global.openModalAlert('Lỗi đính kèm tệp: ' + err.message); }
         };
         picker.click();
@@ -485,9 +580,10 @@
     }
 
     async function sendMessage(target = 'flow') {
-        const { atts, links, inputId } = getPendingArrays(target), input = document.getElementById(inputId);
+        const { atts, links, stickers, inputId } = getPendingArrays(target), input = document.getElementById(inputId);
         const text = (input.value || '').trim();
-        if (!text && atts.length === 0 && links.length === 0) return;
+        if (!text && atts.length === 0 && links.length === 0 && stickers.length === 0) return;
+        if (global.Stickers) global.Stickers.closePicker();
         const now = Date.now();
         let themeIds = [], highlighted = false;
         if (target === 'theme' && activeThemeId) {
@@ -496,21 +592,30 @@
         }
         const msg = {
             id: 'mf_' + now + '_' + Math.random().toString(36).slice(2, 6), ouId: activeOuId, content: text,
+            stickers: MigrationEngine.deepClone(stickers),
             attachments: MigrationEngine.deepClone(atts), links: MigrationEngine.deepClone(links),
             themeIds, highlighted, createdAt: now, timestamp: now, updatedAt: now, history: []
         };
         await MindGraphDB.putMindflowItem(msg);
         mfItems.push(msg);
-        input.value = ''; input.style.height = ''; input.style.overflowY = 'hidden'; atts.length = 0; links.length = 0; renderPendingChips(target);
+        input.value = ''; input.style.height = ''; input.style.overflowY = 'hidden'; atts.length = 0; links.length = 0; stickers.length = 0; renderPendingChips(target);
         if (target === 'flow') { populateTimeFilter('flow'); await renderFlowStream(true); }
         else { renderThemeSelector(); populateTimeFilter('theme'); await renderThemeFlowStream(true); }
     }
 
-    async function openImageLightbox(mediaId) {
+    async function openImageLightbox(mediaId, name = '') {
         const url = await global.resolveMediaUrl('media://' + mediaId);
         if (!url) return;
+        activeLightboxMediaId = mediaId;
+        activeLightboxName = name || '';
         document.getElementById('mf-lightbox-img').src = url;
         document.getElementById('mf-lightbox-modal').style.display = 'flex';
+    }
+
+    async function downloadLightboxImage() {
+        if (!activeLightboxMediaId) return;
+        const ok = await global.downloadMediaById(activeLightboxMediaId, activeLightboxName);
+        if (ok) global.showToast('⬇ Đã tải ảnh về máy!');
     }
     async function downloadAttachment(mediaId, filename) {
         const rec = await MindGraphDB.getMedia(mediaId);
@@ -524,9 +629,15 @@
         const msg = mfItems.find((m) => m.id === msgId); if (!msg) return;
         ctxMsgId = msgId; ctxSource = source;
         const menu = document.getElementById('mf-context-menu');
+        const imgAtts = (msg.attachments || []).filter((a) => a && a.kind === 'image');
+        const stAtts = (msg.stickers || []).filter((s) => s && s.mediaId);
+        const totalVisual = imgAtts.length + stAtts.length;
+        const dlImgBtn = totalVisual > 0
+            ? `<button onclick="Mindflow.downloadMsgImages()">⬇ ${totalVisual === 1 ? (stAtts.length === 1 ? 'Tải sticker này' : 'Tải ảnh này') : `Tải toàn bộ ảnh/sticker (${totalVisual})`}</button>`
+            : '';
         menu.innerHTML = source === 'theme'
-            ? `<button onclick="Mindflow.enterBulkSelectMode('theme', '${msg.id}')">☑️ Chọn nhiều tin</button><button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button>`
-            : `<button onclick="Mindflow.enterBulkSelectMode('flow', '${msg.id}')">☑️ Chọn nhiều tin</button><button onclick="Mindflow.openAddThemeModal()">🏷 Add theme</button><button onclick="Mindflow.toggleHighlightMsg()">${msg.highlighted ? '☆ Bỏ Highlight' : '⭐ Highlight'}</button><button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button>`;
+            ? `<button onclick="Mindflow.copyMsgContent()">📋 Sao chép nội dung</button>${dlImgBtn}<button onclick="Mindflow.enterBulkSelectMode('theme', '${msg.id}')">☑️ Chọn nhiều tin</button><button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button><hr class="hm-sep"><button style="color:#ef4444;" onclick="Mindflow.deleteMsgFromContext()">🗑 Xóa khỏi Theme này</button>`
+            : `<button onclick="Mindflow.copyMsgContent()">📋 Sao chép nội dung</button>${dlImgBtn}<button onclick="Mindflow.enterBulkSelectMode('flow', '${msg.id}')">☑️ Chọn nhiều tin</button><button onclick="Mindflow.openAddThemeModal()">🏷 Add theme</button><button onclick="Mindflow.toggleHighlightMsg()">${msg.highlighted ? '☆ Bỏ Highlight' : '⭐ Highlight'}</button><button onclick="Mindflow.openEditMsgModal()">✏️ Chỉnh sửa</button><button onclick="Mindflow.openHistoryModal()">🕘 Xem lịch sử chỉnh sửa (${(msg.history || []).length})</button><hr class="hm-sep"><button style="color:#ef4444;" onclick="Mindflow.deleteMsgFromContext()">🗑 Xóa tin nhắn</button>`;
         menu.style.display = 'flex';
         menu.style.left = Math.max(8, Math.min(x, window.innerWidth - (menu.offsetWidth || 210) - 12)) + 'px';
         menu.style.top = Math.max(8, Math.min(y, window.innerHeight - (menu.offsetHeight || 160) - 12)) + 'px';
@@ -541,6 +652,130 @@
     }
     function onMsgTouchMove(e) { if (!longPressTimer || !e.touches?.[0]) return; if (Math.abs(e.touches[0].clientX - touchStartX) > 10 || Math.abs(e.touches[0].clientY - touchStartY) > 10) onMsgTouchEnd(); }
     function onMsgTouchEnd() { if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; } }
+
+
+    async function copyTextSafe(text) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (_) {}
+        }
+        // Fallback tương thích iOS Safari / HTTP local / trình duyệt chặn Clipboard API
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { ta.setSelectionRange(0, ta.value.length); } catch (_) {}
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (_) { ok = false; }
+        ta.remove();
+        return ok;
+    }
+
+
+    async function downloadMsgImages() {
+        hideContextMenu();
+        const msg = mfItems.find((m) => m.id === ctxMsgId);
+        if (!msg) return;
+        const imgAtts = (msg.attachments || []).filter((a) => a && a.kind === 'image' && a.mediaId)
+            .map((a) => ({ mediaId: a.mediaId, name: a.name || '' }));
+        const stAtts = (msg.stickers || []).filter((s) => s && s.mediaId)
+            .map((s) => ({ mediaId: s.mediaId, name: s.name || 'sticker' }));
+        const allItems = [...stAtts, ...imgAtts];
+        if (allItems.length === 0) {
+            global.showToast('Tin nhắn này không có ảnh hoặc sticker nào.');
+            return;
+        }
+        await global.downloadMediaBatch(allItems, 'Flow_Images_Stickers');
+    }
+
+    async function deleteMsgFromContext() {
+        hideContextMenu();
+        const msg = mfItems.find((m) => m.id === ctxMsgId);
+        if (!msg) return;
+
+        if (ctxSource === 'theme') {
+            const th = getActiveTheme();
+            if (!th) return;
+            const hlId = getHighlightThemeId();
+            const isHl = Boolean(th.isSystemHighlight || th.id === hlId);
+            if (Array.isArray(msg.themeIds)) {
+                msg.themeIds = msg.themeIds.filter((id) => id !== th.id);
+            }
+            if (isHl) {
+                msg.highlighted = false;
+                if (Array.isArray(msg.themeIds)) msg.themeIds = msg.themeIds.filter((id) => id !== hlId);
+            }
+            await MindGraphDB.putMindflowItem(msg);
+            renderThemeSelector();
+            populateTimeFilter('theme');
+            await renderThemeFlowStream(false);
+            global.showToast(`Đã xóa khỏi "${th.name}" (tin vẫn còn ở Rootflow).`);
+            return;
+        }
+
+        const targetId = msg.id;
+        global.openModalConfirm(
+            'Xóa tin nhắn này khỏi Rootflow? Tin nhắn cũng sẽ bị xóa khỏi tất cả các Theme liên quan (không thể hoàn tác).',
+            async (ok) => {
+                if (!ok) return;
+                await MindGraphDB.deleteMindflowItem(targetId);
+                mfItems = mfItems.filter((m) => m.id !== targetId);
+                populateTimeFilter('flow');
+                await renderFlowStream(false);
+                global.showToast('Đã xóa tin nhắn khỏi Rootflow và mọi Theme!');
+            }
+        );
+    }
+
+    function deleteSelectedFromRootflow() {
+        if (!isBulkSelectMode || bulkSelectTarget !== 'flow' || selectedMsgIds.size === 0) return;
+        const idsToDelete = Array.from(selectedMsgIds);
+        global.openModalConfirm(
+            `Xóa vĩnh viễn ${idsToDelete.length} tin nhắn đã chọn khỏi Rootflow và tất cả các Theme liên quan?`,
+            async (ok) => {
+                if (!ok) return;
+                await MindGraphDB.deleteMindflowItemsBulk(idsToDelete);
+                const delSet = new Set(idsToDelete);
+                mfItems = mfItems.filter((m) => !delSet.has(m.id));
+                exitBulkSelectMode(true);
+                populateTimeFilter('flow');
+                await renderFlowStream(false);
+                global.showToast(`Đã xóa ${idsToDelete.length} tin nhắn!`);
+            }
+        );
+    }
+
+    async function copyMsgContent() {
+        hideContextMenu();
+        const msg = mfItems.find((m) => m.id === ctxMsgId);
+        if (!msg) return;
+        const parts = [];
+        if (msg.content && msg.content.trim()) parts.push(msg.content);
+        if (Array.isArray(msg.links) && msg.links.length > 0) {
+            const linkLines = msg.links.map((lk) => lk.url).filter(Boolean);
+            if (linkLines.length > 0) {
+                // Chỉ nối thêm link nếu chưa xuất hiện trong nội dung văn bản
+                const extraLinks = linkLines.filter((u) => !(msg.content || '').includes(u));
+                if (extraLinks.length > 0) parts.push(extraLinks.join('\n'));
+            }
+        }
+        const textToCopy = parts.join('\n').trim();
+        if (!textToCopy) {
+            global.showToast('Tin nhắn này không có nội dung văn bản để sao chép.');
+            return;
+        }
+        const ok = await copyTextSafe(textToCopy);
+        if (ok) global.showToast('📋 Đã sao chép nội dung tin nhắn!');
+        else global.openModalAlert('Trình duyệt chặn tự động sao chép. Hãy chọn chữ trực tiếp để copy.');
+    }
 
     async function toggleHighlightMsg() {
         hideContextMenu();
@@ -561,7 +796,7 @@
        ============================================== */
     function getBulkDomIds(target) {
         return target === 'flow'
-            ? { stage: 'mf-flow-stage', stream: 'mf-flow-stream-inner', composerWrap: 'mf-flow-composer-wrap', bulkBar: 'mf-flow-bulk-bar', countEl: 'mf-flow-bulk-count', selectAllBtn: 'mf-flow-bulk-all-btn', addBtn: 'mf-flow-bulk-add-btn', remBtn: 'mf-flow-bulk-rem-btn' }
+            ? { stage: 'mf-flow-stage', stream: 'mf-flow-stream-inner', composerWrap: 'mf-flow-composer-wrap', bulkBar: 'mf-flow-bulk-bar', countEl: 'mf-flow-bulk-count', selectAllBtn: 'mf-flow-bulk-all-btn', addBtn: 'mf-flow-bulk-add-btn', remBtn: 'mf-flow-bulk-rem-btn', delBtn: 'mf-flow-bulk-del-btn' }
             : { stage: 'mf-tf-stage', stream: 'mf-tf-stream-inner', composerWrap: 'mf-tf-composer-wrap', bulkBar: 'mf-tf-bulk-bar', countEl: 'mf-tf-bulk-count', selectAllBtn: 'mf-tf-bulk-all-btn', addBtn: 'mf-tf-bulk-add-btn', remBtn: 'mf-tf-bulk-rem-btn', quickRemBtn: 'mf-tf-bulk-quick-rem-btn' };
     }
 
@@ -585,6 +820,8 @@
         if (addBtn) addBtn.disabled = cnt === 0;
         if (remBtn) remBtn.disabled = cnt === 0;
         if (quickBtn) quickBtn.disabled = cnt === 0;
+        const delBtn = ids.delBtn ? document.getElementById(ids.delBtn) : null;
+        if (delBtn) delBtn.disabled = cnt === 0;
 
         // Cập nhật nhãn nút Chọn hết / Bỏ chọn
         const visibleCards = Array.from(document.querySelectorAll(`#${ids.stream} .mf-msg-card[data-msg-id]`));
@@ -1227,7 +1464,7 @@
                             const file = item.getAsFile();
                             if (!file) return;
                             try {
-                                const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true);
+                                const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, false);
                                 restoreCoreSelection();
                                 document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:80%; max-width:100%; display:block; margin:8px auto;" alt="image">`);
                                 onCoreDescInput(cid);
@@ -1427,19 +1664,35 @@
         const ed = getActiveDescriptionEditor();
         if (!ed) { global.showToast('Hãy mở 1 Component trước khi chèn Ảnh.'); return; }
         saveCoreSelection();
-        const picker = document.getElementById('imagePicker');
+        const picker = document.getElementById('multiImagePicker');
         picker.onchange = async (e) => {
-            const file = e.target.files[0]; picker.value = ''; if (!file) return;
+            const files = Array.from(e.target.files || []);
+            picker.value = '';
+            if (files.length === 0) return;
             try {
-                const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true);
-                if (restoreCoreSelection()) {
-                    document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:80%; max-width:100%; display:block; margin:8px auto;" alt="image">`);
-                    scheduleCoreAutoSave();
-                    global.showToast('Đã chèn ảnh! Chạm vào ảnh để thu phóng hoặc cắt.');
+                if (files.length > 1) global.showToast(`Đang nén ${files.length} ảnh (≤ 500KB)...`);
+                let inserted = 0;
+                for (const file of files) {
+                    const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, false);
+                    if (restoreCoreSelection()) {
+                        document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:80%; max-width:100%; display:block; margin:8px auto;" alt="image">`);
+                        inserted++;
+                    }
                 }
+                scheduleCoreAutoSave();
+                global.showToast(`Đã chèn ${inserted} ảnh! Chạm vào ảnh để thu phóng, cắt hoặc tải về.`);
             } catch (err) { global.openModalAlert('Lỗi chèn ảnh: ' + err.message); }
         };
         picker.click();
+    }
+
+    async function downloadAllImagesInCurrentCore() {
+        await saveThemeCore(true);
+        const th = getActiveTheme();
+        if (!th) return;
+        const ids = Array.from(MigrationEngine.extractMediaIdsDeep(th.coreComponents || []));
+        if (ids.length === 0) { global.showToast('Core của Theme này chưa có ảnh nào.'); return; }
+        await global.downloadMediaBatch(ids, (th.name || 'Theme') + '_Core_Images');
     }
 
     function buildStructuredCoreHtmlForExport(th) {
@@ -1538,8 +1791,8 @@
                     if (item.type && item.type.startsWith('image/')) {
                         e.preventDefault(); const file = item.getAsFile(); if (!file) return;
                         try {
-                            const { mediaId } = await global.resizeAndStoreImageFile(file, 1600, true);
-                            getPendingArrays(target).atts.push({ id: 'att_' + Date.now(), mediaId, name: 'pasted_image.webp', mimeType: 'image/webp', size: file.size || 0, kind: 'image' });
+                            const res = await global.resizeAndStoreImageFile(file, 1600, false);
+                            getPendingArrays(target).atts.push({ id: 'att_' + Date.now(), mediaId: res.mediaId, name: res.name || 'pasted_image.jpg', mimeType: res.mimeType || 'image/jpeg', size: res.size || 0, kind: 'image' });
                             renderPendingChips(target); global.showToast('Đã đính kèm ảnh từ Clipboard!');
                         } catch (_) {}
                         return;
@@ -1669,9 +1922,9 @@
         onEnter, flushSave, switchSubView, mindflowBack, getSubView, getNavState, restoreNavState, applyFastModeChange, toggleCoreFormatBar, openCoreMetaModal, saveCoreMetaModal, resetThemeSplit50, getPaneZoom, getPaneCollapseStates, coreUndo, coreRedo, coreApplyKeywords, openLandingNoteModal, saveLandingNoteModal,
         onTimeFilterChange, resetTimeFilter, toggleFilterBar, changeZoom, resetZoom,
         openAppearanceModal, previewAppearance, pickAppearanceBg, clearAppearanceBg, cancelAppearanceModal, saveAppearanceModal,
-        loadMoreMessages, scrollToLatest, pickComposerImage, pickComposerFile, promptComposerLink, removePending, sendMessage,
-        openImageLightbox, downloadAttachment, openContextMenuAtEl, onMsgContextMenu, onMsgTouchStart, onMsgTouchMove, onMsgTouchEnd,
-        enterBulkSelectMode, exitBulkSelectMode, onMsgCardClick, toggleSelectAllVisible, openBulkThemeModal, switchBulkThemeTab, createThemeInlineForBulk, applyBulkThemeModal, quickRemoveSelectedFromCurrentTheme, toggleHighlightMsg, openAddThemeModal, createThemeInlineAndSelect, saveAddThemeModal,
+        loadMoreMessages, scrollToLatest, pickComposerImage, pickComposerFile, promptComposerLink, removePending, addPendingSticker, sendStickerMessage, sendMessage,
+        openImageLightbox, downloadLightboxImage, downloadAttachment, downloadMsgImages, deleteMsgFromContext, deleteSelectedFromRootflow, downloadAllImagesInCurrentCore, openContextMenuAtEl, onMsgContextMenu, onMsgTouchStart, onMsgTouchMove, onMsgTouchEnd,
+        enterBulkSelectMode, exitBulkSelectMode, onMsgCardClick, toggleSelectAllVisible, openBulkThemeModal, switchBulkThemeTab, createThemeInlineForBulk, applyBulkThemeModal, quickRemoveSelectedFromCurrentTheme, copyMsgContent, toggleHighlightMsg, openAddThemeModal, createThemeInlineAndSelect, saveAddThemeModal,
         openEditMsgModal, saveEditMsgModal, openHistoryModal,
         openTheme, openThemeDirect, createTheme, renameCurrentTheme, deleteCurrentTheme, toggleThemePane, toggleComponent, addComponentFromInput, editComponentTitle, moveComponent, deleteComponent, onCoreDescFocus, onCoreDescInput,
         scheduleCoreAutoSave, saveThemeCore, coreExecCmd, coreInsertLink, coreInsertImage,

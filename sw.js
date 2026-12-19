@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mindhub-pwa-v10';
+const CACHE_NAME = 'mindhub-pwa-v14';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   './drive-sync.js',
   './abbreviations.js',
   './dictionary.js',
+  './stickers.js',
   './home.js',
   './mindgraph.js',
   './cometolive.js',

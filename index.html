@@ -279,6 +279,7 @@
                         <input type="text" id="ctl-doc-title" spellcheck="false" placeholder="Tiêu đề tài liệu..." oninput="ComeToLive.scheduleAutoSave()">
                         <span id="ctl-word-count" style="font-size:11.5px; opacity:0.75; white-space:nowrap;">0 từ</span>
                     </div>
+                    <div id="ctl-doc-meta" class="ctl-doc-meta"></div>
                     <div id="ctl-format-toolbar" class="ctl-toolbar">
                         <select onchange="ComeToLive.execCmd('formatBlock', this.value); this.value='';"><option value="">Đoạn</option><option value="P">Thường</option><option value="H1">H1</option><option value="H2">H2</option><option value="H3">H3</option><option value="BLOCKQUOTE">Trích dẫn</option></select>
                         <select onchange="ComeToLive.execCmd('fontName', this.value); this.value='';"><option value="">Font</option><option value="Georgia">Georgia</option><option value="Times New Roman">Times New Roman</option><option value="Arial">Arial</option><option value="Verdana">Verdana</option><option value="Courier New">Courier New</option></select>
@@ -362,14 +363,15 @@
                 </div>
                 <div class="mf-bulk-bar-actions">
                     <button id="mf-flow-bulk-add-btn" class="btn-primary" onclick="Mindflow.openBulkThemeModal('add')">➕ Thêm Theme</button>
-                    <button id="mf-flow-bulk-rem-btn" class="btn-warning" onclick="Mindflow.openBulkThemeModal('remove')">➖ Xóa Theme</button>
+                    <button id="mf-flow-bulk-rem-btn" class="btn-warning" onclick="Mindflow.openBulkThemeModal('remove')">➖ Gỡ Theme</button>
+                    <button id="mf-flow-bulk-del-btn" class="btn-danger" onclick="Mindflow.deleteSelectedFromRootflow()" title="Xóa vĩnh viễn các tin đã chọn">🗑 Xóa tin</button>
                     <button onclick="Mindflow.exitBulkSelectMode()" title="Thoát chọn nhiều">✕</button>
                 </div>
             </div>
             <div id="mf-flow-composer-wrap" class="mf-composer-wrap">
                 <div id="mf-pending-bar" class="mf-pending-bar"></div>
                 <div class="mf-composer-row">
-                    <div class="mf-composer-tools"><button onclick="Mindflow.pickComposerImage('flow')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('flow')" title="Tệp">📎</button><button onclick="Mindflow.promptComposerLink('flow')" title="Link">🔗</button></div>
+                    <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('flow')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('flow')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('flow')" title="Tệp">📎</button><button onclick="Mindflow.promptComposerLink('flow')" title="Link">🔗</button></div>
                     <textarea id="mf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Ghi vào Rootflow..."></textarea>
                     <button class="btn-primary" onclick="Mindflow.sendMessage('flow')">➤</button>
                 </div>
@@ -412,7 +414,7 @@
                     <div id="mf-tf-composer-wrap" class="mf-composer-wrap">
                         <div id="mf-tf-pending-bar" class="mf-pending-bar"></div>
                         <div class="mf-composer-row">
-                            <div class="mf-composer-tools"><button onclick="Mindflow.pickComposerImage('theme')">🖼</button><button onclick="Mindflow.pickComposerFile('theme')">📎</button><button onclick="Mindflow.promptComposerLink('theme')">🔗</button></div>
+                            <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('theme')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('theme')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('theme')">📎</button><button onclick="Mindflow.promptComposerLink('theme')">🔗</button></div>
                             <textarea id="mf-tf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Gửi vào Theme (đồng bộ Rootflow)..."></textarea>
                             <button class="btn-primary" onclick="Mindflow.sendMessage('theme')">➤</button>
                         </div>
@@ -484,7 +486,7 @@
         <span id="rit-width-val" style="min-width:34px;">80%</span>
         <button onclick="RichImageTools.setSelectedImgWidth(35)">35%</button><button onclick="RichImageTools.setSelectedImgWidth(60)">60%</button><button onclick="RichImageTools.setSelectedImgWidth(100)">100%</button>
         <button onclick="RichImageTools.setSelectedImgAlign('left')">⬅</button><button onclick="RichImageTools.setSelectedImgAlign('center')">↔</button><button onclick="RichImageTools.setSelectedImgAlign('right')">➡</button>
-        <button class="btn-primary" onclick="RichImageTools.openRichImageCropper()">✂ Crop</button>
+        <button class="btn-action" onclick="RichImageTools.downloadSelectedImg()" title="Tải ảnh này về máy">⬇ Tải</button><button class="btn-primary" onclick="RichImageTools.openRichImageCropper()">✂ Crop</button>
         <button class="btn-danger" onclick="RichImageTools.deleteSelectedImg()">🗑</button>
         <button onclick="RichImageTools.deselectRichImage()">✕</button>
     </div>
@@ -710,7 +712,97 @@
 
     <div id="mf-history-modal" class="modal-wrapper"><div class="modal-box" style="width:500px;"><div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;"><h3 class="modal-title" style="margin:0;">🕘 Lịch sử chỉnh sửa</h3><button onclick="document.getElementById('mf-history-modal').style.display='none'" style="padding:2px 8px;">✕</button></div><div id="mf-history-list" class="custom-scroll" style="max-height:60dvh; overflow-y:auto;"></div><div class="modal-buttons"><button class="btn-primary" onclick="document.getElementById('mf-history-modal').style.display='none'">Đóng</button></div></div></div>
 
-    <div id="mf-lightbox-modal" class="modal-wrapper" onclick="this.style.display='none'"><img id="mf-lightbox-img" src="" style="max-width:94vw; max-height:90dvh; border-radius:8px; box-shadow:0 12px 36px rgba(0,0,0,0.6);"></div>
+    <div id="mf-lightbox-modal" class="modal-wrapper" onclick="this.style.display='none'">
+        <div class="mf-lightbox-box" onclick="event.stopPropagation()">
+            <img id="mf-lightbox-img" src="" alt="Preview">
+            <div class="mf-lightbox-actions">
+                <button class="btn-action" onclick="Mindflow.downloadLightboxImage()">⬇ Tải ảnh này</button>
+                <button onclick="document.getElementById('mf-lightbox-modal').style.display='none'">✕ Đóng</button>
+            </div>
+        </div>
+    </div>
+
+    
+    <!-- BỘ CHỌN STICKER NHANH TRONG FLOW -->
+    <div id="mf-sticker-picker" class="mf-sticker-picker" onclick="event.stopPropagation()">
+        <div class="mf-sp-head">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <b style="font-size:13px;">😊 Kho Sticker</b>
+                <label style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; opacity:0.85; cursor:pointer;">
+                    <input type="checkbox" id="mf-sticker-instant-chk" checked onchange="Stickers.setInstantSend(this.checked)"> Gửi ngay
+                </label>
+            </div>
+            <div style="display:flex; align-items:center; gap:4px;">
+                <button class="btn-primary" style="padding:3px 7px; font-size:11.5px;" onclick="Stickers.openCreatorModal()" title="Tạo &amp; tách nền sticker">+ Tạo</button>
+                <button style="padding:3px 7px; font-size:11.5px;" onclick="Stickers.triggerBatchUpload()" title="Tải nhanh nhiều ảnh PNG/WebP/SVG">⬆</button>
+                <button style="padding:3px 7px; font-size:11.5px;" onclick="Stickers.openManagerModal()" title="Quản lý kho sticker">⚙️</button>
+                <button style="padding:3px 7px; font-size:12px;" onclick="Stickers.closePicker()" title="Đóng">✕</button>
+            </div>
+        </div>
+        <div style="padding:6px 10px 4px 10px;">
+            <input type="text" id="mf-sticker-picker-search" class="modal-input" style="margin:0; padding:6px 8px; font-size:12.5px;" spellcheck="false" placeholder="🔍 Tìm sticker..." oninput="Stickers.renderPickerGrid()">
+        </div>
+        <div id="mf-sticker-picker-grid" class="sticker-pick-grid custom-scroll"></div>
+    </div>
+
+    <!-- MODAL QUẢN LÝ KHO STICKER DÙNG CHUNG TOÀN WEB -->
+    <div id="sticker-manager-modal" class="modal-wrapper">
+        <div class="glossary-box" style="max-width:720px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div>
+                    <h2 style="margin:0; font-size:17px;">😊 Kho Sticker (Dùng chung toàn web)</h2>
+                    <small id="sticker-mgr-stats" style="opacity:0.75; font-size:12px;">0 sticker</small>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <button class="btn-primary" style="padding:5px 10px; font-size:12px;" onclick="Stickers.openCreatorModal()">✂ Tạo &amp; Tách nền</button>
+                    <button class="btn-action" style="padding:5px 10px; font-size:12px;" onclick="Stickers.triggerBatchUpload()">⬆ Tải nhanh nhiều ảnh</button>
+                    <button onclick="Stickers.closeManagerModal()" style="font-size:16px; padding:2px 8px;">✕</button>
+                </div>
+            </div>
+            <p style="font-size:12px; opacity:0.8; margin:6px 0 8px 0;">
+                Mọi sticker đều giữ nền trong suốt và tự nén chuẩn ≤ 320×320px, ≤ 120 KB để hiển thị sắc nét (cao tối đa 4 hàng chữ) và đồng bộ nhẹ lên Google Drive.
+            </p>
+            <input type="text" id="sticker-mgr-search" class="modal-input" style="margin:0 0 10px 0;" spellcheck="false" placeholder="🔍 Tìm sticker theo tên..." oninput="Stickers.renderManagerGrid()">
+            <div id="sticker-mgr-grid" class="sticker-mgr-grid custom-scroll"></div>
+        </div>
+    </div>
+
+    <!-- MODAL TẠO STICKER (CROP VUÔNG + TỰ ĐỘNG TÁCH NỀN ĐƠN SẮC) -->
+    <div id="sticker-creator-modal" class="modal-wrapper">
+        <div class="modal-box" style="width:430px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <h3 class="modal-title" style="margin:0;">✂ Tạo Sticker nền trong suốt</h3>
+                <button onclick="Stickers.closeCreatorModal()" style="padding:2px 8px;">✕</button>
+            </div>
+            <div class="sticker-creator-stage">
+                <canvas id="sticker-creator-canvas" width="320" height="320"></canvas>
+                <div id="sticker-cr-empty-hint" class="sticker-cr-empty-overlay" onclick="Stickers.pickCreatorImage()">
+                    <span>🖼 Chạm để chọn ảnh tạo Sticker</span>
+                    <small>(Hỗ trợ PNG/WebP trong suốt hoặc ảnh nền đơn sắc)</small>
+                </div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; margin:10px 0;">
+                <button class="btn-primary" style="padding:5px 10px; font-size:12px;" onclick="Stickers.pickCreatorImage()">📂 Chọn ảnh</button>
+                <input type="range" id="sticker-cr-zoom" style="flex:1;" title="Thu phóng ảnh">
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:6px; cursor:pointer;">
+                <input type="checkbox" id="sticker-cr-removebg" onchange="Stickers.onCreatorRemoveBgToggle(this.checked)">
+                <b>Tự động tách nền đơn sắc (từ 4 góc ảnh)</b>
+            </label>
+            <div id="sticker-cr-tol-wrap" style="display:none; align-items:center; gap:8px; font-size:12px; margin-bottom:10px;">
+                <span>Độ nhạy tách nền: <b id="sticker-cr-tol-val">32</b></span>
+                <input type="range" id="sticker-cr-tol" min="6" max="85" step="1" value="32" style="flex:1;" oninput="Stickers.onCreatorToleranceChange(this.value)">
+            </div>
+            <div class="form-group" style="margin-bottom:8px;">
+                <label>Tên Sticker</label>
+                <input type="text" id="sticker-cr-name" class="modal-input" style="margin:0;" spellcheck="false" placeholder="VD: Cười, Suy tư, Báo động...">
+            </div>
+            <div class="modal-buttons">
+                <button onclick="Stickers.closeCreatorModal()">Hủy</button>
+                <button id="sticker-cr-save-btn" class="btn-action" disabled onclick="Stickers.saveFromCreator()">💾 Lưu vào Kho Sticker</button>
+            </div>
+        </div>
+    </div>
 
     <div id="rich-crop-modal" class="modal-wrapper"><div class="cropper-box"><div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:8px;"><h3 style="margin:0;">✂ Cắt ảnh (Kéo ảnh &amp; Thu phóng)</h3><select id="rich-crop-ratio" onchange="RichImageTools.updateRichCropAspect(this.value)" style="padding:5px 8px; border-radius:6px; border:1px solid var(--border);"><option value="free">Tỉ lệ ảnh gốc</option><option value="16:9">16:9</option><option value="4:3">4:3</option><option value="1:1">1:1</option><option value="3:4">3:4</option></select></div><div id="rich-crop-canvas-wrapper"><canvas id="rich-crop-canvas"></canvas></div><div style="display:flex; width:100%; gap:12px; align-items:center;"><input type="range" id="rich-crop-zoom" style="flex:1;"><button onclick="RichImageTools.closeRichImageCropper()">Hủy</button><button class="btn-primary" onclick="RichImageTools.applyRichImageCrop()">Áp dụng</button></div></div></div>
 
@@ -774,8 +866,10 @@
 
     <!-- HIDDEN FILE INPUTS -->
     <input type="file" id="imagePicker" accept="image/*" style="display:none">
+    <input type="file" id="multiImagePicker" accept="image/*" multiple style="display:none">
+    <input type="file" id="multiStickerPicker" accept="image/*,.svg" multiple style="display:none">
     <input type="file" id="homeImagePicker" accept="image/*,.svg" style="display:none">
-    <input type="file" id="mfFilePicker" style="display:none">
+    <input type="file" id="mfFilePicker" multiple style="display:none">
     <input type="file" id="ctlImportInput" accept=".docx,.txt,.md,.html,.htm,.doc" style="display:none" onchange="ComeToLive.handleImportFile(event)">
     <input type="file" id="mfCoreImportInput" accept=".docx,.txt,.md,.html,.htm,.doc" style="display:none" onchange="Mindflow.handleImportCore(event)">
     <input type="file" id="importBackupInput" accept=".zip,.json" style="display:none" onchange="handleImportBackupFile(event)">
@@ -788,6 +882,7 @@
     <script src="./drive-sync.js"></script>
     <script src="./abbreviations.js"></script>
     <script src="./dictionary.js"></script>
+    <script src="./stickers.js"></script>
     <script src="./home.js"></script>
     <script src="./mindgraph.js"></script>
     <script src="./cometolive.js"></script>

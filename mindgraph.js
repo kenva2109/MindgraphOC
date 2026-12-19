@@ -1748,7 +1748,9 @@ async function selectNodeForEdit(id) {
     document.getElementById('editor-empty').style.display = 'none';
     document.getElementById('editor-active').style.display = 'flex';
     document.getElementById('node-title-input').value = node.title || '';
-    document.getElementById('rte-content').innerHTML = await hydrateEditorHTML(node.content || '');
+    const rteEl = document.getElementById('rte-content');
+    rteEl.innerHTML = await hydrateEditorHTML(node.content || '');
+    if (window.RichImageTools) RichImageTools.attachImageSelection(rteEl, () => handleEditorInput());
     syncMindgraphFastTextarea();
 
     const repSgs = [];
@@ -1832,21 +1834,37 @@ function insertMediaImgToEditor(mediaId, blobUrl) {
 
 function insertImageToEditor() {
     saveSelection();
-    const picker = document.getElementById('imagePicker');
+    const picker = document.getElementById('multiImagePicker');
     picker.onchange = async function (e) {
-        const file = e.target.files[0];
-        if (!file) return;
+        const files = Array.from(e.target.files || []);
+        picker.value = '';
+        if (files.length === 0) return;
         try {
-            const { mediaId, blobUrl } = await resizeAndStoreImageFile(file, 1200, false);
-            insertMediaImgToEditor(mediaId, blobUrl);
-            showToast('Đã chèn ảnh vào IndexedDB!');
+            if (files.length > 1) showToast(`Đang nén ${files.length} ảnh (≤ 500KB)...`);
+            for (const file of files) {
+                const { mediaId, blobUrl } = await resizeAndStoreImageFile(file, 1400, false);
+                insertMediaImgToEditor(mediaId, blobUrl);
+            }
+            showToast(`Đã chèn ${files.length} ảnh vào IndexedDB!`);
         } catch (err) {
             openModalAlert('Lỗi chèn ảnh: ' + err.message);
         }
-        picker.value = '';
     };
     picker.click();
 }
+
+async function downloadActiveNodeImages() {
+    flushActiveNodeEditorToMemory();
+    if (!activeNodeId || !workingGraph.nodes[activeNodeId]) {
+        showToast('Hãy mở một Điểm trước.');
+        return;
+    }
+    const node = workingGraph.nodes[activeNodeId];
+    const ids = Array.from(MigrationEngine.extractMediaIdsDeep(node.content || ''));
+    if (ids.length === 0) { showToast('Điểm này chưa có ảnh nào.'); return; }
+    await downloadMediaBatch(ids, node.title || 'Mindgraph_Node_Images');
+}
+window.downloadActiveNodeImages = downloadActiveNodeImages;
 
 document.getElementById('rte-content').addEventListener('paste', async (e) => {
     const items = e.clipboardData?.items;

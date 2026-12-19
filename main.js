@@ -38,41 +38,207 @@ async function resolveMediaUrl(ref) {
     return ref;
 }
 function revokeMediaCacheIds(ids) { ids.forEach((id) => { if (mediaUrlCache.has(id)) { URL.revokeObjectURL(mediaUrlCache.get(id)); mediaUrlCache.delete(id); } }); }
-function canvasToBlob(canvas, quality = 0.85, preserveAlpha = false) {
+const MAX_IMAGE_BYTES = 500 * 1024; // 500 KB trần cứng cho mọi ảnh tải lên từ mọi thiết bị
+
+function encodeCanvasSingle(canvas, quality, preserveAlpha) {
     return new Promise((resolve) => {
         canvas.toBlob((wb) => {
-            if (wb && wb.type === 'image/webp') resolve(wb);
-            else canvas.toBlob((fb) => resolve(fb), preserveAlpha ? 'image/png' : 'image/jpeg', quality);
+            if (wb && wb.type === 'image/webp') {
+                resolve(wb);
+                return;
+            }
+            if (preserveAlpha) {
+                canvas.toBlob((pngBlob) => resolve(pngBlob), 'image/png');
+                return;
+            }
+            // Safari/iOS không hỗ trợ mã hóa WebP -> chuyển sang JPEG nền trắng gọn nhẹ thay vì PNG khổng lồ
+            const opaque = document.createElement('canvas');
+            opaque.width = canvas.width;
+            opaque.height = canvas.height;
+            const octx = opaque.getContext('2d');
+            octx.fillStyle = '#ffffff';
+            octx.fillRect(0, 0, opaque.width, opaque.height);
+            octx.drawImage(canvas, 0, 0);
+            opaque.toBlob((jpgBlob) => resolve(jpgBlob), 'image/jpeg', quality);
         }, 'image/webp', quality);
     });
 }
-function resizeAndStoreImageFile(file, maxWidth = 1400, preserveAlpha = false) {
+
+async function canvasToBlob(canvas, quality = 0.84, preserveAlpha = false, maxBytes = MAX_IMAGE_BYTES) {
+    let workCanvas = canvas;
+    const qualities = preserveAlpha ? [quality, 0.72, 0.56] : [quality, 0.74, 0.62, 0.50, 0.38];
+    let bestBlob = null;
+
+    for (let scalePass = 0; scalePass < 5; scalePass++) {
+        for (const q of qualities) {
+            const blob = await encodeCanvasSingle(workCanvas, q, preserveAlpha);
+            if (!blob) continue;
+            bestBlob = blob;
+            if (blob.size <= maxBytes) return blob;
+            // Nếu trình duyệt rơi về PNG (không bị ảnh hưởng bởi tham số quality), thoát vòng quality để thu nhỏ pixel ngay
+            if (blob.type === 'image/png') break;
+        }
+        if (workCanvas.width <= 260 && workCanvas.height <= 260) break;
+        const nextW = Math.max(240, Math.round(workCanvas.width * 0.78));
+        const nextH = Math.max(240, Math.round(workCanvas.height * 0.78));
+        const scaled = document.createElement('canvas');
+        scaled.width = nextW;
+        scaled.height = nextH;
+        const sctx = scaled.getContext('2d');
+        if (preserveAlpha) sctx.clearRect(0, 0, nextW, nextH);
+        sctx.drawImage(workCanvas, 0, 0, nextW, nextH);
+        workCanvas = scaled;
+    }
+    return bestBlob;
+}
+
+function resizeAndStoreImageFile(file, maxWidth = 1400, preserveAlpha = false, maxBytes = MAX_IMAGE_BYTES) {
     return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Không đọc được file ảnh'));
-        reader.onload = (ev) => {
-            const img = new Image();
-            img.onerror = () => reject(new Error('File không phải ảnh hợp lệ'));
-            img.onload = async () => {
-                try {
-                    const canvas = document.createElement('canvas');
-                    let w = img.width, h = img.height;
-                    if (w > maxWidth || (preserveAlpha && h > maxWidth)) { const r = Math.min(maxWidth / w, preserveAlpha ? (maxWidth / h) : 1); w = Math.round(w * r); h = Math.round(h * r); }
-                    canvas.width = w; canvas.height = h;
-                    const ctx = canvas.getContext('2d');
-                    if (preserveAlpha) ctx.clearRect(0, 0, w, h);
-                    ctx.drawImage(img, 0, 0, w, h);
-                    const blob = await canvasToBlob(canvas, preserveAlpha ? 0.92 : 0.84, preserveAlpha);
-                    const mediaId = await MindGraphDB.putMedia(blob, null, file.name || '');
-                    const blobUrl = URL.createObjectURL(blob); mediaUrlCache.set(mediaId, blobUrl);
-                    resolve({ mediaId, blobUrl });
-                } catch (err) { reject(err); }
-            };
-            img.src = ev.target.result;
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onerror = () => {
+            URL.revokeObjectURL(objUrl);
+            reject(new Error('File không phải ảnh hợp lệ'));
         };
-        reader.readAsDataURL(file);
+        img.onload = async () => {
+            try {
+                let w = img.naturalWidth || img.width;
+                let h = img.naturalHeight || img.height;
+                if (w > maxWidth || h > maxWidth) {
+                    const r = Math.min(maxWidth / w, maxWidth / h);
+                    w = Math.max(1, Math.round(w * r));
+                    h = Math.max(1, Math.round(h * r));
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                if (preserveAlpha) {
+                    ctx.clearRect(0, 0, w, h);
+                } else {
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, w, h);
+                }
+                ctx.drawImage(img, 0, 0, w, h);
+                URL.revokeObjectURL(objUrl);
+
+                const blob = await canvasToBlob(canvas, 0.84, preserveAlpha, maxBytes);
+                const ext = getExtFromMime(blob.type);
+                const baseName = (file.name || 'image').replace(/\.[^.]+$/, '');
+                const finalName = `${baseName}.${ext}`;
+                const mediaId = await MindGraphDB.putMedia(blob, null, finalName);
+                const blobUrl = URL.createObjectURL(blob);
+                mediaUrlCache.set(mediaId, blobUrl);
+                resolve({ mediaId, blobUrl, size: blob.size, mimeType: blob.type, name: finalName });
+            } catch (err) {
+                URL.revokeObjectURL(objUrl);
+                reject(err);
+            }
+        };
+        img.src = objUrl;
     });
 }
+
+function getExtFromMime(mimeType) {
+    const m = (mimeType || '').toLowerCase();
+    if (m.includes('webp')) return 'webp';
+    if (m.includes('jpeg') || m.includes('jpg')) return 'jpg';
+    if (m.includes('png')) return 'png';
+    if (m.includes('gif')) return 'gif';
+    if (m.includes('svg')) return 'svg';
+    return 'jpg';
+}
+
+function sanitizeImageFilename(name, fallback = 'image', ext = 'jpg') {
+    const clean = String(name || '').replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]+/g, '_').trim();
+    return `${(clean || fallback).slice(0, 64)}.${ext}`;
+}
+
+async function downloadMediaById(mediaId, preferredName = '') {
+    if (!mediaId) return false;
+    const rec = await MindGraphDB.getMedia(mediaId);
+    if (!rec || !rec.blob) {
+        openModalAlert('Không tìm thấy ảnh này trong IndexedDB.');
+        return false;
+    }
+    const ext = getExtFromMime(rec.mimeType || rec.blob.type);
+    const filename = sanitizeImageFilename(preferredName || rec.name || mediaId, 'mindhub_image', ext);
+    const url = URL.createObjectURL(rec.blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 8000);
+    return true;
+}
+window.downloadMediaById = downloadMediaById;
+
+async function downloadMediaBatch(items, zipBaseName = 'MindHub_Images') {
+    const unique = [];
+    const seen = new Set();
+    (items || []).forEach((it) => {
+        const id = typeof it === 'string' ? it : it?.mediaId;
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        unique.push({ mediaId: id, name: typeof it === 'object' ? (it.name || '') : '' });
+    });
+
+    if (unique.length === 0) {
+        showToast('Không có ảnh nào để tải về.');
+        return;
+    }
+    if (unique.length === 1) {
+        const ok = await downloadMediaById(unique[0].mediaId, unique[0].name);
+        if (ok) showToast('⬇ Đã tải 1 ảnh về máy!');
+        return;
+    }
+
+    showToast(`Đang gom ${unique.length} ảnh thành file .zip...`);
+    const entries = [];
+    const usedNames = new Set();
+    let idx = 0;
+
+    for (const item of unique) {
+        const rec = await MindGraphDB.getMedia(item.mediaId);
+        if (!rec || !rec.blob) continue;
+        idx++;
+        const ext = getExtFromMime(rec.mimeType || rec.blob.type);
+        const prefix = String(idx).padStart(2, '0');
+        let fname = `${prefix}_${sanitizeImageFilename(item.name || rec.name || ('anh_' + prefix), 'anh_' + prefix, ext)}`;
+        while (usedNames.has(fname.toLowerCase())) {
+            fname = `${prefix}_${Math.random().toString(36).slice(2, 5)}_${fname}`;
+        }
+        usedNames.add(fname.toLowerCase());
+        entries.push({ name: fname, data: new Uint8Array(await rec.blob.arrayBuffer()) });
+    }
+
+    if (entries.length === 0) {
+        showToast('Không tìm thấy dữ liệu ảnh trong IndexedDB.');
+        return;
+    }
+    if (entries.length === 1) {
+        const ok = await downloadMediaById(unique[0].mediaId, unique[0].name);
+        if (ok) showToast('⬇ Đã tải 1 ảnh về máy!');
+        return;
+    }
+
+    const zipBlob = ZipUtils.createZipBlob(entries);
+    const now = new Date();
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const safeZipName = (String(zipBaseName || 'MindHub_Images').replace(/[\\/:*?"<>|\s]+/g, '_') || 'MindHub_Images').slice(0, 48);
+    const url = URL.createObjectURL(zipBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeZipName}_${entries.length}anh_${stamp}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast(`⬇ Đã tải ${entries.length} ảnh (${formatBytes(zipBlob.size)})!`);
+}
+window.downloadMediaBatch = downloadMediaBatch;
 
 let modalMode = 'prompt', modalCallback = null;
 function openModalPrompt(title, defaultVal, callback) {
@@ -176,6 +342,7 @@ async function restoreRouteState(st, pushBrowserHash = false) {
 
     closeHeaderMenu();
     if (window.ThemeDictionary) ThemeDictionary.hidePopover(true);
+    if (window.Stickers) Stickers.closePicker();
     await flushPendingSaves();
     if (window.RichImageTools) window.RichImageTools.deselectRichImage();
 
@@ -657,6 +824,7 @@ function openHeaderMenu(btnEl, context) {
     const fastItem = `<button onclick="closeHeaderMenu(); toggleFastTypingMode()">⚡ Gõ nhanh (Textarea): <b>${fastTypingMode ? 'Bật' : 'Tắt'}</b></button>`;
     const spellItem = `<button onclick="closeHeaderMenu(); toggleSpellcheckSetting()">🔤 Chính tả trình duyệt: <b>${spellcheckEnabled ? 'Bật' : 'Tắt'}</b></button>`;
     const abbrItem = `<button onclick="closeHeaderMenu(); Abbreviations.open()">⌨️ Bảng Viết Tắt (Toàn web)</button>`;
+    const stickerItem = `<button onclick="closeHeaderMenu(); Stickers.openManagerModal()">😊 Kho Sticker (Toàn web)</button>`;
     const dictItem = `<button onclick="closeHeaderMenu(); ThemeDictionary.open()">📚 Từ điển Theme (OU này)</button>`;
     const driveInfo = window.DriveSync ? DriveSync.getCompactStatusSummary() : { dot: 'off', menuLabel: 'Drive' };
     const driveItem = `
@@ -675,6 +843,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); HomePortal.openBgModal('home')">🖼 Nền &amp; Lớp phủ Trang chủ</button>
             ${sep}
             ${abbrItem}
+            ${stickerItem}
             ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('full-web')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
@@ -689,6 +858,7 @@ function openHeaderMenu(btnEl, context) {
             ${sep}
             ${dictItem}
             ${abbrItem}
+            ${stickerItem}
             ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-ou')">📦 Sao lưu thủ công OU (.zip)</button>
             ${storageItem}
@@ -708,10 +878,12 @@ function openHeaderMenu(btnEl, context) {
                 <button onclick="closeHeaderMenu(); manageBackground('graphBg')">🖼 Ảnh nền Bảng vẽ</button>
                 <button onclick="closeHeaderMenu(); manageBackground('editorBg')">🖼 Ảnh nền Soạn thảo</button>
                 <button onclick="closeHeaderMenu(); formatEditorContent(false)">✨ Quét Từ điển Theme</button>
+                <button onclick="closeHeaderMenu(); downloadActiveNodeImages()">🖼 Tải toàn bộ ảnh (Điểm này)</button>
             ` : ''}
             ${sep}
             ${dictItem}
             ${abbrItem}
+            ${stickerItem}
             ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindgraph')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
@@ -725,11 +897,13 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('docx')">⬇ Xuất Word (.docx)</button>
             <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('txt')">⬇ Xuất văn bản (.txt)</button>
             <button onclick="closeHeaderMenu(); ComeToLive.exportCurrent('pdf')">⬇ In / Lưu PDF (.pdf)</button>
+            <button onclick="closeHeaderMenu(); ComeToLive.downloadAllImagesInCurrentDoc()">🖼 Tải toàn bộ ảnh (File này)</button>
             <button onclick="closeHeaderMenu(); ComeToLive.applyGlossaryKeywords()">✨ Quét Từ điển Theme</button>
             ${sep}
             <button onclick="closeHeaderMenu(); ComeToLive.openBgPicker()">🎨 Màu nền Come to live</button>
             ${dictItem}
             ${abbrItem}
+            ${stickerItem}
             ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-cometolive')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
@@ -758,6 +932,7 @@ function openHeaderMenu(btnEl, context) {
                 ${sep}
                 ${dictItem}
                 ${abbrItem}
+            ${stickerItem}
                 ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
@@ -810,6 +985,7 @@ function openHeaderMenu(btnEl, context) {
                 <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('docx')">⬇ Xuất Core (.docx)</button>
                 <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('txt')">⬇ Xuất Core (.txt)</button>
                 <button onclick="closeHeaderMenu(); Mindflow.exportThemeCore('pdf')">⬇ Xuất Core (.pdf)</button>
+                <button onclick="closeHeaderMenu(); Mindflow.downloadAllImagesInCurrentCore()">🖼 Tải toàn bộ ảnh (Core này)</button>
                 <button onclick="closeHeaderMenu(); Mindflow.coreApplyKeywords()">✨ Quét Từ điển (Description)</button>
                 ${sep}
                 <button onclick="closeHeaderMenu(); Mindflow.switchSubView('flow')">💬 Chuyển sang Rootflow</button>
@@ -817,6 +993,7 @@ function openHeaderMenu(btnEl, context) {
                 ${sep}
                 ${dictItem}
                 ${abbrItem}
+            ${stickerItem}
                 ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
@@ -830,6 +1007,7 @@ function openHeaderMenu(btnEl, context) {
                 ${sep}
                 ${dictItem}
                 ${abbrItem}
+            ${stickerItem}
                 ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
@@ -843,6 +1021,7 @@ function openHeaderMenu(btnEl, context) {
             ${sep}
             ${dictItem}
             ${abbrItem}
+            ${stickerItem}
             ${driveItem}
             <button onclick="closeHeaderMenu(); openBackupCenter('core-lorenet')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
@@ -876,6 +1055,7 @@ async function bootApp() {
         await MindGraphDB.open(); MindGraphDB.requestPersistence();
         await ensureInitialOUsAndMigration();
         await Abbreviations.load();
+        if (window.Stickers) await Stickers.load();
         if (window.DriveSync) await DriveSync.init();
         applySpellcheckSetting(await MindGraphDB.getSetting('spellcheckEnabled', false));
         applyFastTypingBodyClass(await MindGraphDB.getSetting('fastTypingMode', false));

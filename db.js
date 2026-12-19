@@ -88,7 +88,7 @@
         let isCore = CORE_SYNC_STORES.has(storeName);
         if (!isCore && storeName === 'settings') {
             const k = typeof keyOrRecord === 'string' ? keyOrRecord : keyOrRecord?.key;
-            if (k === 'globalAbbr' || k === 'legacyKeywords') isCore = true;
+            if (k === 'globalAbbr' || k === 'legacyKeywords' || k === 'globalStickers') isCore = true;
         }
         if (isCore && typeof global.onCoreDataMutated === 'function') {
             global.onCoreDataMutated(storeName);
@@ -166,6 +166,14 @@
         async getMindflowItem(id) { return await getOne('mindflow_items', id); },
         async putMindflowItem(item) { await putOne('mindflow_items', item); },
         async putMindflowItemsBulk(items) { await putBulk('mindflow_items', items); },
+        async deleteMindflowItem(id) { await deleteOne('mindflow_items', id); },
+        async deleteMindflowItemsBulk(ids) {
+            if (!ids || ids.length === 0) return;
+            const { tx, store } = await getStore('mindflow_items', 'readwrite');
+            ids.forEach((id) => store.delete(id));
+            await txDone(tx);
+            notifyCoreMutation('mindflow_items');
+        },
 
         async getAllMindflowThemes() { return await getAll('mindflow_themes'); },
         async getMindflowThemesByOU(ouId) { return await getByOu('mindflow_themes', ouId); },
@@ -218,7 +226,7 @@
             await txDone(tx);
         },
 
-        async replaceFullWeb({ homeConfig, userProfile, globalAbbr, legacyKeywords, globalGlossary, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
+        async replaceFullWeb({ homeConfig, userProfile, globalAbbr, legacyKeywords, globalStickers, globalGlossary, ous, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
             const db = await openDB();
             const stores = ['settings', 'ous', 'folders', 'graphs', 'mindflow_items', 'mindflow_themes', 'ctl_folders', 'ctl_docs', 'lorenet_records', 'media'];
             const tx = db.transaction(stores, 'readwrite');
@@ -228,7 +236,9 @@
             if (Array.isArray(globalAbbr)) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalAbbr });
             else if (globalGlossary?.abbr) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalGlossary.abbr });
             if (Array.isArray(legacyKeywords)) tx.objectStore('settings').put({ key: 'legacyKeywords', value: legacyKeywords });
+            if (Array.isArray(globalStickers)) tx.objectStore('settings').put({ key: 'globalStickers', value: globalStickers });
             else if (globalGlossary?.kw?.length) tx.objectStore('settings').put({ key: 'legacyKeywords', value: globalGlossary.kw });
+            if (Array.isArray(globalStickers)) tx.objectStore('settings').put({ key: 'globalStickers', value: globalStickers });
             (ous || []).forEach((o, i) => { if (o.order === undefined) o.order = i; tx.objectStore('ous').put(o); });
             (folders || []).forEach((f, i) => { if (f.order === undefined) f.order = i; tx.objectStore('folders').put(f); });
             (graphs || []).forEach((g, i) => { if (g.order === undefined) g.order = i; tx.objectStore('graphs').put(g); });
@@ -241,7 +251,7 @@
             await txDone(tx);
         },
 
-        async replaceCoreAllOUs({ coreOUs, globalAbbr, legacyKeywords, globalGlossary, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
+        async replaceCoreAllOUs({ coreOUs, globalAbbr, legacyKeywords, globalStickers, globalGlossary, folders, graphs, mindflowItems, mindflowThemes, ctlFolders, ctlDocs, lorenetRecords, mediaItems }) {
             const existingOUs = await this.getAllOUs();
             const existingFolders = await this.getAllFolders();
             const existingGraphs = await this.getAllGraphs();
@@ -256,7 +266,9 @@
             if (Array.isArray(globalAbbr)) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalAbbr });
             else if (globalGlossary?.abbr) tx.objectStore('settings').put({ key: 'globalAbbr', value: globalGlossary.abbr });
             if (Array.isArray(legacyKeywords)) tx.objectStore('settings').put({ key: 'legacyKeywords', value: legacyKeywords });
+            if (Array.isArray(globalStickers)) tx.objectStore('settings').put({ key: 'globalStickers', value: globalStickers });
             else if (globalGlossary?.kw?.length) tx.objectStore('settings').put({ key: 'legacyKeywords', value: globalGlossary.kw });
+            if (Array.isArray(globalStickers)) tx.objectStore('settings').put({ key: 'globalStickers', value: globalStickers });
 
             (coreOUs || []).forEach((co, idx) => {
                 const prev = ouMap.get(co.id);

@@ -1,7 +1,7 @@
 /* migrations.js - Chuẩn hóa Schema & Di cư Dữ liệu (v4 - Đa OU) */
 (function (global) {
-    const CURRENT_FORMAT_VERSION = 6;
-    const CURRENT_SCHEMAS = { home: 3, ou: 2, mindgraph: 2, mindflow: 3, cometolive: 1, lorenet: 1 };
+    const CURRENT_FORMAT_VERSION = 7;
+    const CURRENT_SCHEMAS = { home: 3, ou: 2, mindgraph: 2, mindflow: 4, cometolive: 1, lorenet: 1 };
 
     const DEFAULT_USER_PROFILE = { loggedIn: false, displayName: 'Khách (Offline)', email: '', avatar: '' };
 
@@ -270,6 +270,7 @@
                 id: it?.id || ('mf_' + Date.now() + '_' + idx), ouId: it?.ouId || null,
                 content: String(it?.content ?? ''),
                 attachments: Array.isArray(it?.attachments) ? deepClone(it.attachments) : [],
+                stickers: Array.isArray(it?.stickers) ? deepClone(it.stickers) : [],
                 links: Array.isArray(it?.links) ? deepClone(it.links) : [],
                 themeIds: Array.isArray(it?.themeIds) ? [...it.themeIds] : (Array.isArray(it?.tagIds) ? [...it.tagIds] : []),
                 highlighted: Boolean(it?.highlighted),
@@ -337,7 +338,8 @@
                     const ctl = migrateCtlPayload(data.cometolive || {});
                     const ln = migrateLorenetPayload(data.lorenet || {});
                     return { backupType: 'full-web', sourceVersion: ver, includesUI: true, homeConfig: normalizeHomeConfig(data.homeConfig), userProfile: Object.assign(deepClone(DEFAULT_USER_PROFILE), data.userProfile || {}), globalAbbr: Array.isArray(data.globalAbbr) ? data.globalAbbr.filter((x) => x && typeof x.key === 'string') : (data.globalGlossary?.abbr || null),
-                        legacyKeywords: Array.isArray(data.legacyKeywords) ? data.legacyKeywords : (data.globalGlossary?.kw || null), ous: data.ous.map((o, i) => normalizeOU(o, i)), folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
+                        legacyKeywords: Array.isArray(data.legacyKeywords) ? data.legacyKeywords : (data.globalGlossary?.kw || null),
+                        globalStickers: Array.isArray(data.globalStickers) ? deepClone(data.globalStickers.filter((s) => s && s.id && s.mediaId)) : null, ous: data.ous.map((o, i) => normalizeOU(o, i)), folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
                 }
                 const defaultOuId = 'ou_migrated_' + Date.now();
                 const ou = normalizeOU({ id: defaultOuId, name: data.homeConfig?.title1?.text || 'OU Chính (Từ v3)', pinned: true, order: 0, hubConfig: data.homeConfig, mindgraphSettings: data.mindgraphSettings, glossary: data.glossary, lorenetMeta: data.lorenet?.meta || {} }, 0);
@@ -353,7 +355,8 @@
                 const ctl = migrateCtlPayload(data.cometolive || {});
                 const ln = migrateLorenetPayload(data.lorenet || {});
                 return { backupType: 'core-all', sourceVersion: ver, includesUI: false, coreOUs: (Array.isArray(data.ous) ? data.ous : []).map((o, i) => stripOUToCore(o, i)), globalAbbr: Array.isArray(data.globalAbbr) ? data.globalAbbr.filter((x) => x && typeof x.key === 'string') : (data.globalGlossary?.abbr || null),
-                        legacyKeywords: Array.isArray(data.legacyKeywords) ? data.legacyKeywords : (data.globalGlossary?.kw || null), folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
+                        legacyKeywords: Array.isArray(data.legacyKeywords) ? data.legacyKeywords : (data.globalGlossary?.kw || null),
+                        globalStickers: Array.isArray(data.globalStickers) ? deepClone(data.globalStickers.filter((s) => s && s.id && s.mediaId)) : null, folders: mg.folders, graphs: mg.graphs, mindflowItems: mf.items, mindflowThemes: mf.themes, ctlFolders: ctl.folders, ctlDocs: ctl.docs, lorenetRecords: ln.records, mediaItems: mediaItems || [] };
             }
             if (type === 'core-ou') {
                 const mg = migrateMindgraphPayload(data.mindgraph || {}, schemas.mindgraph || 2, true);

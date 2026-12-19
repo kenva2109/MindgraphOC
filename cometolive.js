@@ -50,6 +50,23 @@
         if (selectedImgCallback) selectedImgCallback();
     }
 
+    async function downloadSelectedImg() {
+        if (!selectedImgEl) return;
+        const mid = selectedImgEl.getAttribute('data-media-id')
+            || (selectedImgEl.getAttribute('src')?.startsWith('media://') ? selectedImgEl.getAttribute('src').slice(8) : '');
+        if (mid) {
+            const ok = await global.downloadMediaById(mid);
+            if (ok) global.showToast('⬇ Đã tải ảnh về máy!');
+            return;
+        }
+        const src = selectedImgEl.getAttribute('src');
+        if (src) {
+            const a = document.createElement('a');
+            a.href = src; a.download = 'mindhub_image.jpg';
+            document.body.appendChild(a); a.click(); a.remove();
+        }
+    }
+
     function deleteSelectedImg() {
         if (!selectedImgEl) return;
         const cb = selectedImgCallback; selectedImgEl.remove(); deselectRichImage();
@@ -100,7 +117,7 @@
     async function applyRichImageCrop() {
         if (!selectedImgEl) return;
         try {
-            const blob = await global.canvasToBlob(document.getElementById('rich-crop-canvas'), 0.88, true);
+            const blob = await global.canvasToBlob(document.getElementById('rich-crop-canvas'), 0.84, false);
             const mediaId = await MindGraphDB.putMedia(blob);
             const blobUrl = URL.createObjectURL(blob);
             mediaUrlCache.set(mediaId, blobUrl);
@@ -125,6 +142,30 @@
             rCropY -= (rCropImg.naturalHeight * rCropScale - rCropImg.naturalHeight * prev) / 2;
             drawRichCrop();
         });
+    }
+
+
+    function resolveDocCreatedAt(doc) {
+        if (doc?.createdAt) return doc.createdAt;
+        const m = String(doc?.id || '').match(/_(\d{10,})/);
+        if (m) return parseInt(m[1], 10);
+        return doc?.updatedAt || Date.now();
+    }
+
+    function formatCtlDateTime(ts) {
+        if (!ts) return '—';
+        const d = new Date(ts);
+        if (isNaN(d.getTime())) return '—';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function updateDocMetaUI(doc) {
+        const el = document.getElementById('ctl-doc-meta');
+        if (!el || !doc) return;
+        const created = resolveDocCreatedAt(doc);
+        const updated = doc.updatedAt || created;
+        el.textContent = `Tạo: ${formatCtlDateTime(created)} · Sửa: ${formatCtlDateTime(updated)}`;
     }
 
     function setSaveBadge(dirty) {
@@ -191,7 +232,7 @@
                     if (item.type && item.type.startsWith('image/')) {
                         e.preventDefault(); saveSelection();
                         const file = item.getAsFile(); if (!file) return;
-                        try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true); insertImgHtml(mediaId, blobUrl); global.showToast('Đã dán ảnh!'); }
+                        try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, false); insertImgHtml(mediaId, blobUrl); global.showToast('Đã dán ảnh!'); }
                         catch (err) { global.openModalAlert('Lỗi dán ảnh: ' + err.message); }
                         return;
                     }
@@ -228,7 +269,7 @@
             <div class="ctl-list-item ${d.id === activeDocId ? 'active' : ''}" onclick="ComeToLive.openDoc('${d.id}')">
                 <div style="min-width:0; flex:1;">
                     <div class="ctl-item-name">📄 ${global.escapeHtml(d.title || 'Chưa đặt tên')}</div>
-                    <small style="opacity:0.65; font-size:11px;">Sửa: ${new Date(d.updatedAt || d.createdAt || Date.now()).toLocaleDateString('vi-VN')}</small>
+                    <div class="ctl-item-dates">Tạo: ${formatCtlDateTime(resolveDocCreatedAt(d))} · Sửa: ${formatCtlDateTime(d.updatedAt || resolveDocCreatedAt(d))}</div>
                 </div>
                 <div class="ctl-item-actions" onclick="event.stopPropagation()">
                     <button onclick="ComeToLive.deleteDoc('${d.id}')">🗑</button>
@@ -315,7 +356,7 @@
             document.getElementById('ctl-editor').innerHTML = await global.hydrateEditorHTML(doc.content || '');
         }
         syncFastEditorUI(doc.content || '');
-        setSaveBadge(false); updateWordCount(); renderDocList();
+        setSaveBadge(false); updateWordCount(); updateDocMetaUI(doc); renderDocList();
         if (window.innerWidth <= 860) toggleSidebar(false);
     }
     async function saveCurrentDoc(silent = false) {
@@ -333,9 +374,11 @@
         } else {
             doc.content = global.serializeEditorHTML(document.getElementById('ctl-editor').innerHTML);
         }
+        if (!doc.createdAt) doc.createdAt = resolveDocCreatedAt(doc);
         doc.updatedAt = Date.now();
         await MindGraphDB.putCtlDoc(doc);
         setSaveBadge(false);
+        updateDocMetaUI(doc);
         // CHỈ vẽ lại danh sách tài liệu khi đổi tên hoặc bấm Lưu thủ công — không rebuild DOM khi đang gõ!
         if (!silent || titleChanged) renderDocList();
         if (!silent) global.showToast('Đã lưu tài liệu!');
@@ -357,13 +400,33 @@
     function insertImgHtml(mediaId, blobUrl) { restoreSelection(); document.execCommand('insertHTML', false, `<img src="${blobUrl}" data-media-id="${mediaId}" style="width:75%; max-width:100%; display:block; margin:10px auto;" alt="image">`); scheduleAutoSave(); }
     function insertImage() {
         saveSelection();
-        const picker = document.getElementById('imagePicker');
+        const picker = document.getElementById('multiImagePicker');
         picker.onchange = async (e) => {
-            const file = e.target.files[0]; picker.value = ''; if (!file) return;
-            try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, true); insertImgHtml(mediaId, blobUrl); global.showToast('Đã chèn ảnh! Chạm vào ảnh để thu phóng/cắt.'); }
-            catch (err) { global.openModalAlert('Lỗi chèn ảnh: ' + err.message); }
+            const files = Array.from(e.target.files || []);
+            picker.value = '';
+            if (files.length === 0) return;
+            try {
+                if (files.length > 1) global.showToast(`Đang nén ${files.length} ảnh (≤ 500KB)...`);
+                let inserted = 0;
+                for (const file of files) {
+                    const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, false);
+                    insertImgHtml(mediaId, blobUrl);
+                    inserted++;
+                }
+                global.showToast(`Đã chèn ${inserted} ảnh! Chạm vào ảnh để thu phóng, cắt hoặc tải về.`);
+            } catch (err) { global.openModalAlert('Lỗi chèn ảnh: ' + err.message); }
         };
         picker.click();
+    }
+
+    async function downloadAllImagesInCurrentDoc() {
+        if (!activeDocId) { global.openModalAlert('Hãy mở một tài liệu trước.'); return; }
+        await saveCurrentDoc(true);
+        const doc = ctlDocs.find((x) => x.id === activeDocId);
+        if (!doc) return;
+        const ids = Array.from(MigrationEngine.extractMediaIdsDeep(doc.content || ''));
+        if (ids.length === 0) { global.showToast('Tài liệu này chưa có ảnh nào.'); return; }
+        await global.downloadMediaBatch(ids, doc.title || 'ComeToLive_Images');
     }
 
     async function exportCurrent(format) {
@@ -402,7 +465,7 @@
         if (btn) btn.classList.toggle('btn-primary', wantShow);
     }
 
-    global.RichImageTools = { attachImageSelection, deselectRichImage, setSelectedImgWidth, setSelectedImgAlign, deleteSelectedImg, openRichImageCropper, closeRichImageCropper, updateRichCropAspect, applyRichImageCrop };
+    global.RichImageTools = { attachImageSelection, deselectRichImage, setSelectedImgWidth, setSelectedImgAlign, downloadSelectedImg, deleteSelectedImg, openRichImageCropper, closeRichImageCropper, updateRichCropAspect, applyRichImageCrop };
     
     function applyCtlBg(ou) {
         const view = document.getElementById('cometolive-view');
@@ -492,5 +555,5 @@
 
     document.getElementById('ctl-fast-textarea')?.addEventListener('glossary-expanded', () => scheduleAutoSave());
     document.getElementById('ctl-editor')?.addEventListener('glossary-expanded', () => scheduleAutoSave());
-    global.ComeToLive = { onEnter, flushSave, selectFolder, createFolder, renameFolder, deleteFolder, createDoc, openDoc, saveCurrentDoc, deleteDoc, scheduleAutoSave, execCmd, undo, redo, applyGlossaryKeywords, openBgPicker, toggleFormatToolbar, applyFastModeChange, getNavState, restoreNavState, insertLink, insertImage, exportCurrent, triggerImportFile, handleImportFile, toggleSidebar };
+    global.ComeToLive = { onEnter, flushSave, selectFolder, createFolder, renameFolder, deleteFolder, createDoc, openDoc, saveCurrentDoc, deleteDoc, scheduleAutoSave, execCmd, undo, redo, applyGlossaryKeywords, openBgPicker, toggleFormatToolbar, applyFastModeChange, getNavState, restoreNavState, insertLink, insertImage, downloadAllImagesInCurrentDoc, exportCurrent, triggerImportFile, handleImportFile, toggleSidebar };
 })(window);
