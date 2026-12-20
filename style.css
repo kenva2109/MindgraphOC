@@ -1527,3 +1527,34 @@ body.fast-typing-mode #ctl-editor {
     background: transparent !important;
     flex-shrink: 0;
 }
+
+
+/* =========================================================
+   v16: INLINE STICKER ICON (IN-TEXT) & SHORTCODE LABEL
+   ========================================================= */
+.mf-inline-sticker {
+    display: inline-block;
+    height: 1.55em;
+    width: auto;
+    max-width: 2.8em;
+    vertical-align: -0.32em;
+    object-fit: contain;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 2px;
+    cursor: zoom-in;
+}
+.mf-bulk-selecting .mf-msg-card .mf-inline-sticker {
+    pointer-events: none;
+}
+.sticker-mgr-code {
+    font-family: Consolas, Monaco, monospace;
+    font-size: 10.5px;
+    color: var(--primary);
+    opacity: 0.9;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

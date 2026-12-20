@@ -357,6 +357,7 @@
         }
         syncFastEditorUI(doc.content || '');
         setSaveBadge(false); updateWordCount(); updateDocMetaUI(doc); renderDocList();
+        if (typeof global.saveLastSessionNow === 'function') global.saveLastSessionNow();
         if (window.innerWidth <= 860) toggleSidebar(false);
     }
     async function saveCurrentDoc(silent = false) {

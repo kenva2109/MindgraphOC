@@ -1405,6 +1405,7 @@ async function openGraphFile(fileId, fromHistory = false) {
     document.getElementById('workspace-view').style.display = 'flex';
     const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'inline-flex';
     if (typeof window.updateNavButtonsUI === 'function') window.updateNavButtonsUI();
+    if (typeof window.saveLastSessionNow === 'function') window.saveLastSessionNow();
     document.getElementById('editor-empty').style.display = 'block';
     document.getElementById('editor-active').style.display = 'none';
     renderGraphCanvas();
@@ -1420,6 +1421,7 @@ async function backToDashboard() {
     document.getElementById('dashboard-view').style.display = 'flex';
     const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'none';
     if (typeof window.updateNavButtonsUI === 'function') window.updateNavButtonsUI();
+    if (typeof window.saveLastSessionNow === 'function') window.saveLastSessionNow();
     toggleFolderPanel(true);
     await renderFiles();
 }
@@ -1775,6 +1777,7 @@ async function selectNodeForEdit(id) {
 
     updateEdgeControls();
     renderGraphCanvas();
+    if (typeof window.saveLastSessionNow === 'function') window.saveLastSessionNow();
 }
 
 function updateActiveNodeTitle() {
@@ -1984,6 +1987,7 @@ function removeEdge(eId) {
     workingGraph.edges = workingGraph.edges.filter((e) => e.id !== eId);
     updateEdgeControls();
     renderGraphCanvas();
+    if (typeof window.saveLastSessionNow === 'function') window.saveLastSessionNow();
 }
 
 async function saveCurrentGraph(silent = false) {
@@ -2093,6 +2097,7 @@ async function loadMindgraphForOU(ouId) {
     document.getElementById('dashboard-view').style.display = 'flex';
     const wsCtrls = document.getElementById('mg-header-ws-controls'); if (wsCtrls) wsCtrls.style.display = 'none';
     if (typeof window.updateNavButtonsUI === 'function') window.updateNavButtonsUI();
+    if (typeof window.saveLastSessionNow === 'function') window.saveLastSessionNow();
     toggleFolderPanel(true);
 
     const ou = await MindGraphDB.getOU(ouId); if (!ou) return;

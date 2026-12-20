@@ -283,6 +283,30 @@ window.flushPendingSaves = flushPendingSaves;
 /* ==============================================
    TRUE NAVIGATION HISTORY STACK (BACK VỀ ĐÚNG TRANG TRƯỚC ĐÓ)
    ============================================== */
+
+const LAST_SESSION_LS_KEY = 'MINDHUB_LAST_SESSION_V1';
+const BOOT_GUARD_LS_KEY = 'MINDHUB_BOOTING_GUARD_V1';
+
+function saveLastSessionNow() {
+    try {
+        const st = getCurrentNavState();
+        if (st && st.view) {
+            localStorage.setItem(LAST_SESSION_LS_KEY, JSON.stringify(st));
+        }
+    } catch (_) {}
+}
+window.saveLastSessionNow = saveLastSessionNow;
+
+function readSavedSession() {
+    try {
+        const raw = localStorage.getItem(LAST_SESSION_LS_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && parsed.view) return parsed;
+    } catch (_) {}
+    return null;
+}
+
 const navHistory = [];
 const MAX_NAV_HISTORY = 60;
 let isRestoringNav = false;
@@ -808,9 +832,9 @@ window.toggleFastTypingMode = toggleFastTypingMode;
 
 // Tự động xả lưu ngay khi chuyển app / khóa màn hình (an toàn tuyệt đối với debounce 2.5s)
 document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushPendingSaves();
+    if (document.visibilityState === 'hidden') { saveLastSessionNow(); flushPendingSaves(); }
 });
-window.addEventListener('pagehide', () => { flushPendingSaves(); });
+window.addEventListener('pagehide', () => { saveLastSessionNow(); flushPendingSaves(); });
 
 function openHeaderMenu(btnEl, context) {
     const pop = document.getElementById('global-header-menu');
@@ -1060,7 +1084,44 @@ async function bootApp() {
         applySpellcheckSetting(await MindGraphDB.getSetting('spellcheckEnabled', false));
         applyFastTypingBodyClass(await MindGraphDB.getSetting('fastTypingMode', false));
         await HomePortal.load();
-        await applyHashRoute();
+
+        // Chống vòng lặp sập (Crash-loop guard) khi tự mở lại phiên làm việc cũ
+        let hadBootCrash = false;
+        try { hadBootCrash = localStorage.getItem(BOOT_GUARD_LS_KEY) === '1'; } catch (_) {}
+
+        const rawHash = (location.hash || '').replace(/^#/, '').trim();
+        if (hadBootCrash) {
+            try {
+                localStorage.removeItem(BOOT_GUARD_LS_KEY);
+                localStorage.removeItem(LAST_SESSION_LS_KEY);
+            } catch (_) {}
+            await navigateToState({ view: 'home' }, false);
+            showToast('Phát hiện lần mở trước gặp sự cố, đã mở Trang chủ an toàn.');
+        } else if (rawHash) {
+            await applyHashRoute();
+        } else {
+            const savedSession = readSavedSession();
+            if (savedSession && savedSession.view && savedSession.view !== 'home') {
+                try { localStorage.setItem(BOOT_GUARD_LS_KEY, '1'); } catch (_) {}
+                // Xác thực OU vẫn còn tồn tại trước khi khôi phục
+                let validSession = savedSession;
+                if (savedSession.ouId) {
+                    const ouRec = await MindGraphDB.getOU(savedSession.ouId);
+                    if (!ouRec) validSession = { view: 'home' };
+                }
+                isRestoringNav = true;
+                try {
+                    await restoreRouteState(validSession, false);
+                } catch (_) {
+                    await restoreRouteState({ view: 'home' }, false);
+                } finally {
+                    isRestoringNav = false;
+                }
+                setTimeout(() => { try { localStorage.removeItem(BOOT_GUARD_LS_KEY); } catch (_) {} }, 900);
+            } else {
+                await applyHashRoute();
+            }
+        }
     } catch (err) { openModalAlert('Không thể khởi tạo IndexedDB: ' + err.message + '\nHãy mở cửa sổ thường qua localhost hoặc HTTPS.'); }
 }
 

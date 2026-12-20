@@ -271,6 +271,7 @@
                 content: String(it?.content ?? ''),
                 attachments: Array.isArray(it?.attachments) ? deepClone(it.attachments) : [],
                 stickers: Array.isArray(it?.stickers) ? deepClone(it.stickers) : [],
+                inlineStickers: Array.isArray(it?.inlineStickers) ? deepClone(it.inlineStickers) : [],
                 links: Array.isArray(it?.links) ? deepClone(it.links) : [],
                 themeIds: Array.isArray(it?.themeIds) ? [...it.themeIds] : (Array.isArray(it?.tagIds) ? [...it.tagIds] : []),
                 highlighted: Boolean(it?.highlighted),
