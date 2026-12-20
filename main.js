@@ -367,6 +367,7 @@ async function restoreRouteState(st, pushBrowserHash = false) {
     closeHeaderMenu();
     if (window.ThemeDictionary) ThemeDictionary.hidePopover(true);
     if (window.Stickers) Stickers.closePicker();
+    if (window.AudioVault) { AudioVault.closeAudioMenu(); AudioVault.stopActivePlayback(); }
     await flushPendingSaves();
     if (window.RichImageTools) window.RichImageTools.deselectRichImage();
 
@@ -950,6 +951,7 @@ function openHeaderMenu(btnEl, context) {
                     </div>
                 </div>
                 <button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('flowAppearance')">🎨 Giao diện Rootflow</button>
+                <button onclick="closeHeaderMenu(); AudioVault.openVaultModal()">🎙 Kho Âm thanh (Drive / Ổ cứng)</button>
                 ${sep}
                 <button onclick="closeHeaderMenu(); Mindflow.switchSubView('theme')">🏷 Chuyển sang Theme</button>
                 <button onclick="closeHeaderMenu(); Mindflow.switchSubView('landing')">📌 Tổng quan Mindflow</button>
@@ -992,6 +994,7 @@ function openHeaderMenu(btnEl, context) {
                     </div>
                 </div>
                 <button onclick="closeHeaderMenu(); Mindflow.openAppearanceModal('themeFlowAppearance')">🎨 Giao diện Theme Flow</button>
+                <button onclick="closeHeaderMenu(); AudioVault.openVaultModal()">🎙 Kho Âm thanh (Drive / Ổ cứng)</button>
                 ${sep}
                 <div class="hm-section-label">📝 Tùy chọn Core</div>
                 <button onclick="closeHeaderMenu(); Mindflow.openCoreMetaModal()">🏷 Tiêu đề Core &amp; Từ đồng nghĩa</button>
@@ -1081,6 +1084,7 @@ async function bootApp() {
         await Abbreviations.load();
         if (window.Stickers) await Stickers.load();
         if (window.DriveSync) await DriveSync.init();
+        if (window.AudioVault) await AudioVault.init();
         applySpellcheckSetting(await MindGraphDB.getSetting('spellcheckEnabled', false));
         applyFastTypingBodyClass(await MindGraphDB.getSetting('fastTypingMode', false));
         await HomePortal.load();

@@ -371,7 +371,7 @@
             <div id="mf-flow-composer-wrap" class="mf-composer-wrap">
                 <div id="mf-pending-bar" class="mf-pending-bar"></div>
                 <div class="mf-composer-row">
-                    <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('flow')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('flow')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('flow')" title="Tệp">📎</button><button onclick="Mindflow.promptComposerLink('flow')" title="Link">🔗</button></div>
+                    <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('flow')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('flow')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('flow')" title="Tệp">📎</button><button onclick="Mindflow.promptComposerLink('flow')" title="Link">🔗</button><button class="mf-audio-menu-trigger" onclick="AudioVault.toggleAudioMenu(this, 'flow')" title="Ghi tin thoại (≤1p) / Gửi file ghi âm lên Drive">🎙</button></div>
                     <textarea id="mf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Ghi vào Rootflow..."></textarea>
                     <button class="btn-primary" onclick="Mindflow.sendMessage('flow')">➤</button>
                 </div>
@@ -414,7 +414,7 @@
                     <div id="mf-tf-composer-wrap" class="mf-composer-wrap">
                         <div id="mf-tf-pending-bar" class="mf-pending-bar"></div>
                         <div class="mf-composer-row">
-                            <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('theme')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('theme')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('theme')">📎</button><button onclick="Mindflow.promptComposerLink('theme')">🔗</button></div>
+                            <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('theme')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('theme')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('theme')">📎</button><button onclick="Mindflow.promptComposerLink('theme')">🔗</button><button class="mf-audio-menu-trigger" onclick="AudioVault.toggleAudioMenu(this, 'theme')" title="Ghi tin thoại (≤1p) / Gửi file ghi âm lên Drive">🎙</button></div>
                             <textarea id="mf-tf-compose-input" class="mf-compose-input" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" placeholder="Gửi vào Theme (đồng bộ Rootflow)..."></textarea>
                             <button class="btn-primary" onclick="Mindflow.sendMessage('theme')">➤</button>
                         </div>
@@ -802,6 +802,83 @@
         </div>
     </div>
 
+    
+    <!-- POPOVER CHỌN GHI THOẠI / TẢI FILE GHI ÂM -->
+    <div id="mf-audio-menu-pop" class="mf-audio-menu-pop"></div>
+
+    <!-- THANH GHI ÂM NỔI (KHÔNG CHẶN GÕ CHỮ HAY GỬI TIN VĂN BẢN KHÁC) -->
+    <div id="mf-voice-rec-bar" class="mf-floating-audio-bar" style="display:none;">
+        <div class="mf-vr-top">
+            <span id="mf-vr-status" class="mf-vr-status">🎙 Đang ghi...</span>
+            <b id="mf-vr-timer" class="mf-vr-timer">00:00 / 01:00</b>
+        </div>
+        <audio id="mf-vr-preview" controls playsinline style="display:none; width:100%; height:34px;"></audio>
+        <div class="mf-vr-actions">
+            <button id="mf-vr-stop-btn" class="btn-warning" onclick="AudioVault.stopVoiceRecording(false)">⏹ Dừng xem trước</button>
+            <button id="mf-vr-send-btn" class="btn-primary" onclick="AudioVault.sendVoiceRecording()">➤ Gửi thoại</button>
+            <button id="mf-vr-cancel-btn" class="btn-danger" onclick="AudioVault.cancelVoiceRecording()">🗑 Hủy</button>
+        </div>
+    </div>
+
+    <!-- THANH TIẾN TRÌNH TẢI FILE GHI ÂM LÊN DRIVE (RESUMABLE 2MB/KHÚC) -->
+    <div id="mf-audio-upload-bar" class="mf-floating-audio-bar" style="display:none;">
+        <div class="mf-vr-top">
+            <span id="mf-au-name" class="mf-vr-status">Đang tải lên Drive...</span>
+            <button class="btn-danger" style="padding:2px 8px; font-size:11px;" onclick="AudioVault.cancelActiveUpload()">✕ Hủy</button>
+        </div>
+        <div class="mf-au-track"><div id="mf-au-fill" class="mf-au-fill"></div></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:11px; opacity:0.8;">
+            <span id="mf-au-stat">0%</span>
+            <span>Giữ màn hình sáng đến khi xong</span>
+        </div>
+    </div>
+
+    <!-- MODAL QUẢN LÝ KHO ÂM THANH (QUOTA · PENDING · LRU 100MB · GHIM OFFLINE · Ổ CỨNG) -->
+    <div id="audio-vault-modal" class="modal-wrapper">
+        <div class="modal-box" style="width:490px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <h3 class="modal-title" style="margin:0;">🎙 Kho Âm thanh &amp; Dự phòng Cục bộ</h3>
+                <button onclick="AudioVault.closeVaultModal()" style="padding:2px 8px;">✕</button>
+            </div>
+
+            <div class="av-section">
+                <div class="av-sec-title">⏱ Hạn mức Tin nhắn thoại (tối đa 1 phút · 10 lượt/ngày)</div>
+                <div id="av-quota-info" class="av-sec-desc"></div>
+            </div>
+
+            <div class="av-section">
+                <div class="av-sec-title">⏳ Hàng đợi tin thoại offline chờ lên Drive</div>
+                <div id="av-pending-info" class="av-sec-desc"></div>
+                <button id="av-flush-pending-btn" class="btn-action" style="display:none; margin-top:6px; padding:4px 10px; font-size:12px;" onclick="AudioVault.flushPendingVoiceUploads(true)">⬆ Đẩy tin thoại chờ lên Drive ngay</button>
+            </div>
+
+            <div class="av-section">
+                <div class="av-sec-title">⚡ Đệm xoay vòng LRU trên máy (Trần 100 MB)</div>
+                <div id="av-lru-info" class="av-sec-desc"></div>
+                <button style="margin-top:6px; padding:4px 10px; font-size:12px;" onclick="AudioVault.clearLruCache()">🧹 Xóa đệm tạm (không ảnh hưởng Drive)</button>
+            </div>
+
+            <div class="av-section">
+                <div class="av-sec-title">📌 Bản ghi đã Ghim offline (an toàn kể cả khi xóa trên Drive)</div>
+                <div id="av-pin-info" class="av-sec-desc"></div>
+                <div id="av-pin-list" class="custom-scroll" style="max-height:130px; overflow-y:auto; margin-top:4px;"></div>
+            </div>
+
+            <div class="av-section">
+                <div class="av-sec-title">💾 Thư mục Ổ cứng cục bộ (PC / Android Chrome)</div>
+                <div id="av-disk-info" class="av-sec-desc"></div>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+                    <button id="av-disk-pick-btn" class="btn-primary" style="padding:4px 10px; font-size:12px;" onclick="AudioVault.pickLocalAudioFolder()">📁 Chọn thư mục ổ cứng</button>
+                    <button id="av-disk-unlink-btn" class="btn-danger" style="display:none; padding:4px 10px; font-size:12px;" onclick="AudioVault.unlinkLocalAudioFolder()">Ngắt liên kết</button>
+                </div>
+            </div>
+
+            <div class="modal-buttons">
+                <button class="btn-primary" onclick="AudioVault.closeVaultModal()">Đóng</button>
+            </div>
+        </div>
+    </div>
+
     <div id="rich-crop-modal" class="modal-wrapper"><div class="cropper-box"><div style="display:flex; justify-content:space-between; align-items:center; width:100%; flex-wrap:wrap; gap:8px;"><h3 style="margin:0;">✂ Cắt ảnh (Kéo ảnh &amp; Thu phóng)</h3><select id="rich-crop-ratio" onchange="RichImageTools.updateRichCropAspect(this.value)" style="padding:5px 8px; border-radius:6px; border:1px solid var(--border);"><option value="free">Tỉ lệ ảnh gốc</option><option value="16:9">16:9</option><option value="4:3">4:3</option><option value="1:1">1:1</option><option value="3:4">3:4</option></select></div><div id="rich-crop-canvas-wrapper"><canvas id="rich-crop-canvas"></canvas></div><div style="display:flex; width:100%; gap:12px; align-items:center;"><input type="range" id="rich-crop-zoom" style="flex:1;"><button onclick="RichImageTools.closeRichImageCropper()">Hủy</button><button class="btn-primary" onclick="RichImageTools.applyRichImageCrop()">Áp dụng</button></div></div></div>
 
     <div id="storage-modal" class="modal-wrapper"><div class="modal-box" style="width:490px;"><div style="display:flex; justify-content:space-between; align-items:center;"><h3 class="modal-title" style="margin:0;">💾 Bộ nhớ IndexedDB &amp; Bảo trì</h3><button onclick="closeStorageModal()" style="padding:2px 8px;">✕</button></div><div id="storage-stats-body" class="storage-stat-grid"></div><p id="storage-persist-note" style="font-size:12px; opacity:0.8; margin:8px 0;"></p><div class="modal-buttons" style="justify-content:space-between;"><button onclick="requestPersistentStorageUI()">🔒 Quyền bền vững</button><div style="display:flex; gap:8px;"><button class="btn-warning" onclick="runGarbageCollection()">🧹 Dọn rác (GC)</button><button class="btn-primary" onclick="closeStorageModal()">Đóng</button></div></div></div></div>
@@ -868,6 +945,8 @@
     <input type="file" id="multiStickerPicker" accept="image/*,.svg" multiple style="display:none">
     <input type="file" id="homeImagePicker" accept="image/*,.svg" style="display:none">
     <input type="file" id="mfFilePicker" multiple style="display:none">
+    <input type="file" id="mfAudioPicker" accept="audio/*,.m4a,.mp3,.wav,.ogg,.aac,.opus,.flac,.webm" multiple style="display:none">
+    <input type="file" id="mfAudioRecoverPicker" accept="audio/*,.m4a,.mp3,.wav,.ogg,.aac,.opus,.flac,.webm" style="display:none">
     <input type="file" id="ctlImportInput" accept=".docx,.txt,.md,.html,.htm,.doc" style="display:none" onchange="ComeToLive.handleImportFile(event)">
     <input type="file" id="mfCoreImportInput" accept=".docx,.txt,.md,.html,.htm,.doc" style="display:none" onchange="Mindflow.handleImportCore(event)">
     <input type="file" id="importBackupInput" accept=".zip,.json" style="display:none" onchange="handleImportBackupFile(event)">
@@ -878,6 +957,7 @@
     <script src="./migrations.js"></script>
     <script src="./backup.js"></script>
     <script src="./drive-sync.js"></script>
+    <script src="./audio-vault.js"></script>
     <script src="./abbreviations.js"></script>
     <script src="./dictionary.js"></script>
     <script src="./stickers.js"></script>

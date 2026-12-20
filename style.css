@@ -1558,3 +1558,278 @@ body.fast-typing-mode #ctl-editor {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+
+/* =========================================================
+   v17: CLOUD AUDIO CARDS + NON-BLOCKING VOICE BAR + AUDIO VAULT
+   ========================================================= */
+.mf-audio-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.25);
+    width: 100%;
+    max-width: 420px;
+}
+.mf-audio-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+.mf-audio-title-wrap {
+    min-width: 0;
+    flex: 1;
+}
+.mf-audio-name {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mf-audio-sub {
+    font-size: 11px;
+    opacity: 0.82;
+    margin-top: 2px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+.mf-audio-badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 10px;
+    font-size: 10px;
+    font-weight: 600;
+    background: rgba(148, 163, 184, 0.22);
+}
+.mf-audio-badge.ok { background: rgba(16, 185, 129, 0.24); color: #34d399; }
+.mf-audio-badge.warn { background: rgba(245, 158, 11, 0.24); color: #fbbf24; }
+.mf-audio-hint { font-size: 10.5px; opacity: 0.72; }
+
+.mf-audio-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+.mf-aud-btn {
+    padding: 4px 8px !important;
+    font-size: 11.5px !important;
+}
+.mf-aud-btn.active-pin {
+    background: rgba(16, 185, 129, 0.22) !important;
+    border-color: #10b981 !important;
+}
+.mf-aud-link-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.mf-aud-link-btn:hover { opacity: 0.88; }
+
+.mf-audio-player-slot {
+    width: 100%;
+}
+.mf-audio-player-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 2px;
+}
+.mf-audio-player-wrap audio {
+    width: 100%;
+    height: 36px;
+    outline: none;
+}
+.mf-audio-src-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    opacity: 0.8;
+    flex-wrap: wrap;
+}
+.mf-aud-close-btn {
+    padding: 2px 7px !important;
+    font-size: 10.5px !important;
+}
+.mf-audio-loading {
+    font-size: 11.5px;
+    opacity: 0.85;
+    padding: 4px 2px;
+}
+.mf-audio-error {
+    font-size: 11.5px;
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    border-radius: 6px;
+    padding: 6px 8px;
+    line-height: 1.45;
+}
+.mf-bulk-selecting .mf-msg-card .mf-audio-card {
+    pointer-events: none;
+}
+
+/* Popover menu nút 🎙 */
+.mf-audio-menu-pop {
+    display: none;
+    position: fixed;
+    z-index: 9850;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px;
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+}
+.mf-audio-menu-pop button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 9px;
+    font-size: 12.5px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    border-radius: 6px;
+}
+.mf-audio-menu-pop button:hover:not(:disabled) {
+    background: rgba(148, 163, 184, 0.16);
+}
+.mf-audio-menu-pop .hm-sep {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 3px 0;
+}
+
+/* Thanh nổi Ghi âm & Upload (KHÔNG chặn ô gõ phía dưới) */
+.mf-floating-audio-bar {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 66px;
+    width: min(440px, 94vw);
+    z-index: 9750;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--primary);
+    border-radius: 12px;
+    padding: 9px 12px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.mf-vr-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.mf-vr-status {
+    font-size: 12.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mf-vr-timer {
+    font-family: Consolas, Monaco, monospace;
+    font-size: 12.5px;
+    color: var(--primary);
+    flex-shrink: 0;
+}
+.vr-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #ef4444;
+    display: inline-block;
+    animation: drivePulse 1s infinite ease-in-out;
+}
+.mf-vr-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.mf-vr-actions button {
+    flex: 1;
+    padding: 6px 8px;
+    font-size: 12px;
+}
+.mf-au-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 99px;
+    background: rgba(148, 163, 184, 0.22);
+    overflow: hidden;
+}
+.mf-au-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--primary);
+    transition: width 0.2s linear;
+}
+
+/* Modal Kho Âm thanh */
+.av-section {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    margin-bottom: 8px;
+}
+.av-sec-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    margin-bottom: 3px;
+}
+.av-sec-desc {
+    font-size: 12px;
+    opacity: 0.82;
+    line-height: 1.45;
+}
+.av-pin-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 0;
+    border-top: 1px dashed var(--border);
+    font-size: 12px;
+}
+.av-pin-row span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 540px) {
+    .mf-composer-tools { gap: 2px !important; }
+    .mf-composer-tools button { padding: 6px 6px !important; font-size: 13px !important; }
+}

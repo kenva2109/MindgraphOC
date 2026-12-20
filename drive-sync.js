@@ -159,6 +159,9 @@
                     if (navigator.onLine && syncState.needsSync && hasValidToken() && !isSyncing) {
                         syncNow({ interactive: false });
                     }
+                    if (navigator.onLine && hasValidToken() && global.AudioVault?.flushPendingVoiceUploads) {
+                        global.AudioVault.flushPendingVoiceUploads(false);
+                    }
                 }, 3000);
             }
         });
@@ -467,6 +470,264 @@
     /* ==============================================
        4. LUỒNG ĐỒNG BỘ CHÍNH (CONNECT / PUSH / PULL / CONFLICT)
        ============================================== */
+
+    const subFolderIdCache = new Map(); // "parentId/name" -> folderId
+    const RESUMABLE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB (bội số của 256 KB theo chuẩn Google Drive API v3)
+
+    async function ensureSubFolder(parentId, folderName) {
+        const cacheKey = `${parentId}/${folderName}`;
+        const cached = subFolderIdCache.get(cacheKey);
+        if (cached) {
+            try {
+                const chk = await driveFetch(`https://www.googleapis.com/drive/v3/files/${cached}?fields=id,trashed`);
+                if (chk.ok) {
+                    const info = await chk.json();
+                    if (info && !info.trashed) return cached;
+                }
+            } catch (e) {
+                if (e.message === 'AUTH_EXPIRED') throw e;
+            }
+            subFolderIdCache.delete(cacheKey);
+        }
+
+        const safeName = String(folderName).replace(/'/g, "\\'");
+        const existing = await findDriveFileByQuery(
+            `'${parentId}' in parents and name='${safeName}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
+        );
+        if (existing.length > 0) {
+            subFolderIdCache.set(cacheKey, existing[0].id);
+            return existing[0].id;
+        }
+
+        const createRes = await driveFetch('https://www.googleapis.com/drive/v3/files?fields=id,name', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: folderName,
+                mimeType: 'application/vnd.google-apps.folder',
+                parents: [parentId]
+            })
+        });
+        if (!createRes.ok) {
+            const txt = await createRes.text().catch(() => '');
+            if (createRes.status === 403 && txt.includes('storageQuotaExceeded')) {
+                throw new Error('Google Drive của bạn đã hết dung lượng lưu trữ (storageQuotaExceeded).');
+            }
+            throw new Error(`Không thể tạo thư mục "${folderName}" trên Drive (${createRes.status}).`);
+        }
+        const folder = await createRes.json();
+        subFolderIdCache.set(cacheKey, folder.id);
+        return folder.id;
+    }
+
+    async function ensureAudioYearFolder(year = new Date().getFullYear()) {
+        const rootId = await ensureBackupFolder();
+        const audioRootId = await ensureSubFolder(rootId, 'audio');
+        return await ensureSubFolder(audioRootId, String(year));
+    }
+
+    async function ensureAuthenticated(interactive = true) {
+        if (!config.clientId) {
+            if (interactive) {
+                openDriveModal();
+                global.showToast('Vui lòng dán Google OAuth Client ID rồi bấm Lưu trước.');
+            }
+            return false;
+        }
+        if (!navigator.onLine) {
+            if (interactive) global.openModalAlert('Thiết bị đang offline. Cần kết nối mạng để tải âm thanh lên Google Drive.');
+            return false;
+        }
+        if (hasValidToken()) return true;
+        if (!interactive) return false;
+        try {
+            await requestToken('');
+            await fetchDriveUserInfo();
+            updateAllStatusUI();
+            return true;
+        } catch (err) {
+            global.openModalAlert('Cần đăng nhập Google Drive trước:\n' + err.message);
+            return false;
+        }
+    }
+
+    // Tải lên phân đoạn (Resumable Upload, mỗi khúc 2 MB -> chỉ tốn ~2-4 MB RAM, an toàn cho điện thoại)
+    async function resumableUploadFile({ folderId, filename, mimeType, fileBlob, onProgress = null, abortSignal = null }) {
+        if (!hasValidToken()) throw new Error('AUTH_EXPIRED');
+        const total = fileBlob.size;
+        const safeMime = mimeType || fileBlob.type || 'application/octet-stream';
+
+        // 1. Khởi tạo phiên Resumable Upload
+        const initRes = await driveFetch(
+            'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType,webViewLink',
+            {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json; charset=UTF-8',
+                    'X-Upload-Content-Type': safeMime,
+                    'X-Upload-Content-Length': String(total)
+                },
+                body: JSON.stringify({
+                    name: filename,
+                    mimeType: safeMime,
+                    parents: [folderId]
+                }),
+                signal: abortSignal || undefined
+            }
+        );
+
+        if (!initRes.ok) {
+            const txt = await initRes.text().catch(() => '');
+            if (initRes.status === 403 && txt.includes('storageQuotaExceeded')) {
+                throw new Error('Google Drive đã hết dung lượng trống (storageQuotaExceeded). Hãy giải phóng Drive hoặc dùng gói lưu trữ.');
+            }
+            throw new Error(`Không thể khởi tạo tải lên Drive (${initRes.status}): ${txt.slice(0, 180)}`);
+        }
+
+        const uploadUrl = initRes.headers.get('Location');
+        if (!uploadUrl) {
+            throw new Error('Google Drive không trả về địa chỉ phiên tải lên (Location header).');
+        }
+
+        if (total === 0) {
+            const emptyRes = await fetch(uploadUrl, {
+                method: 'PUT',
+                headers: { 'Content-Type': safeMime, 'Content-Length': '0' },
+                body: fileBlob,
+                signal: abortSignal || undefined
+            });
+            if (!emptyRes.ok) throw new Error(`Upload file rỗng thất bại (${emptyRes.status}).`);
+            return await emptyRes.json();
+        }
+
+        // 2. Gửi lần lượt từng khúc 2 MB bằng Blob.slice (không nạp toàn bộ file vào RAM)
+        let offset = 0;
+        let retryCount = 0;
+        if (onProgress) onProgress(0, total);
+
+        while (offset < total) {
+            if (abortSignal?.aborted) throw new Error('UPLOAD_ABORTED');
+            const end = Math.min(offset + RESUMABLE_CHUNK_BYTES, total);
+            const chunk = fileBlob.slice(offset, end);
+
+            try {
+                const putRes = await fetch(uploadUrl, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': safeMime,
+                        'Content-Range': `bytes ${offset}-${end - 1}/${total}`
+                    },
+                    body: chunk,
+                    signal: abortSignal || undefined
+                });
+
+                if (putRes.status === 200 || putRes.status === 201) {
+                    if (onProgress) onProgress(total, total);
+                    return await putRes.json();
+                }
+
+                if (putRes.status === 308) {
+                    retryCount = 0;
+                    const rangeHdr = putRes.headers.get('Range');
+                    if (rangeHdr) {
+                        const m = rangeHdr.match(/bytes=0-(\d+)/i);
+                        offset = m ? (parseInt(m[1], 10) + 1) : end;
+                    } else {
+                        offset = end;
+                    }
+                    if (onProgress) onProgress(offset, total);
+                    continue;
+                }
+
+                if (putRes.status === 401) {
+                    accessToken = null;
+                    tokenExpiresAt = 0;
+                    updateAllStatusUI();
+                    throw new Error('AUTH_EXPIRED');
+                }
+                if (putRes.status === 403) {
+                    const txt = await putRes.text().catch(() => '');
+                    if (txt.includes('storageQuotaExceeded')) {
+                        throw new Error('Google Drive đã hết dung lượng lưu trữ (storageQuotaExceeded).');
+                    }
+                    throw new Error(`Drive từ chối quyền ghi (403): ${txt.slice(0, 140)}`);
+                }
+                if (putRes.status >= 500 || putRes.status === 429) {
+                    throw new Error('RETRYABLE_' + putRes.status);
+                }
+
+                const errTxt = await putRes.text().catch(() => '');
+                throw new Error(`Tải lên thất bại (${putRes.status}): ${errTxt.slice(0, 160)}`);
+            } catch (err) {
+                if (err.name === 'AbortError' || err.message === 'UPLOAD_ABORTED') {
+                    throw new Error('UPLOAD_ABORTED');
+                }
+                const canRetry = retryCount < 3 && (
+                    err.message.startsWith('RETRYABLE_')
+                    || err.name === 'TypeError' // lỗi rớt mạng tạm thời
+                );
+                if (!canRetry) throw err;
+                retryCount++;
+                await new Promise((r) => setTimeout(r, 900 * retryCount));
+
+                // Hỏi Google Drive xem đã nhận đến byte thứ mấy để nối tiếp chính xác
+                try {
+                    const probe = await fetch(uploadUrl, {
+                        method: 'PUT',
+                        headers: { 'Content-Range': `bytes */${total}` },
+                        signal: abortSignal || undefined
+                    });
+                    if (probe.status === 200 || probe.status === 201) {
+                        if (onProgress) onProgress(total, total);
+                        return await probe.json();
+                    }
+                    if (probe.status === 308) {
+                        const rh = probe.headers.get('Range');
+                        if (rh) {
+                            const m = rh.match(/bytes=0-(\d+)/i);
+                            if (m) offset = parseInt(m[1], 10) + 1;
+                        }
+                    }
+                } catch (_) {}
+            }
+        }
+        throw new Error('Phiên tải lên kết thúc không hợp lệ.');
+    }
+
+    async function downloadFileBlob(driveFileId, { onProgress = null, abortSignal = null } = {}) {
+        const res = await driveFetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`,
+            { signal: abortSignal || undefined }
+        );
+        if (res.status === 404) {
+            throw new Error('DRIVE_NOT_FOUND');
+        }
+        if (!res.ok) {
+            const txt = await res.text().catch(() => '');
+            throw new Error(`Không thể tải tệp từ Drive (${res.status}): ${txt.slice(0, 140)}`);
+        }
+
+        const total = parseInt(res.headers.get('Content-Length') || '0', 10) || 0;
+        if (!res.body || !onProgress) {
+            const blob = await res.blob();
+            if (onProgress) onProgress(blob.size, blob.size);
+            return blob;
+        }
+
+        const reader = res.body.getReader();
+        const chunks = [];
+        let received = 0;
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            received += value.byteLength;
+            onProgress(received, total || received);
+        }
+        const mime = res.headers.get('Content-Type') || 'application/octet-stream';
+        return new Blob(chunks, { type: mime });
+    }
+
     async function connectGoogle(switchAccount = false) {
         if (!navigator.onLine) {
             global.openModalAlert('Thiết bị đang offline. Hãy bật mạng để đăng nhập Google Drive.');
@@ -492,7 +753,10 @@
             updateAllStatusUI();
             global.showToast('Đã kết nối Google Drive!');
 
-            // Sau khi kết nối: kiểm tra xem trên Drive có bản mới hơn hay máy này có dữ liệu chờ đẩy không
+            // Sau khi kết nối: đẩy tin thoại đang chờ (nếu có) và kiểm tra bản sao lưu chung
+            if (global.AudioVault?.flushPendingVoiceUploads) {
+                global.AudioVault.flushPendingVoiceUploads(false).catch(() => {});
+            }
             await checkAfterConnect();
         } catch (err) {
             global.openModalAlert('Đăng nhập Google thất bại:\n' + err.message);
@@ -892,6 +1156,10 @@
         closeConflictModal,
         getCompactStatusSummary,
         updateAllStatusUI,
-        hasValidToken
+        hasValidToken,
+        ensureAuthenticated,
+        ensureAudioYearFolder,
+        resumableUploadFile,
+        downloadFileBlob
     };
 })(window);

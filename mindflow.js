@@ -278,7 +278,7 @@
 
     async function onEnter(ouId) {
         await loadFlowDraftsOnce();
-        await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker();
+        await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker(); if (global.AudioVault) { global.AudioVault.closeAudioMenu(); global.AudioVault.stopActivePlayback(); }
         activeOuId = ouId; flowFilter = { year: '', month: '', day: '' }; themeFilter = { year: '', month: '', day: '' };
         flowDisplayLimit = 100; themeDisplayLimit = 100;
         rootPendingAttachments = []; rootPendingLinks = []; rootPendingStickers = []; themePendingAttachments = []; themePendingLinks = []; themePendingStickers = [];
@@ -308,7 +308,7 @@
         if (!fromHistory && currentSubView !== sub && typeof global.pushCurrentStateToHistory === 'function') {
             global.pushCurrentStateToHistory();
         }
-        await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker();
+        await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker(); if (global.AudioVault) { global.AudioVault.closeAudioMenu(); global.AudioVault.stopActivePlayback(); }
         if (global.RichImageTools) global.RichImageTools.deselectRichImage();
         currentSubView = sub;
 
@@ -533,6 +533,10 @@
         let attachmentsHtml = '';
         if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
             const parts = await Promise.all(msg.attachments.map(async (att) => {
+                if (!att) return '';
+                if (att.kind === 'audio-drive' || att.kind === 'audio-voice') {
+                    return global.AudioVault ? global.AudioVault.renderAudioCardHTML(msg.id, att) : '';
+                }
                 if (att.kind === 'image') {
                     const url = await global.resolveMediaUrl('media://' + att.mediaId);
                     return url ? `<img class="mf-msg-img" src="${url}" alt="${global.escapeHtml(att.name || 'image')}" onclick="event.stopPropagation(); Mindflow.openImageLightbox('${att.mediaId}', '${global.escapeHtml(att.name || '')}')">` : '';
@@ -786,8 +790,15 @@
             if (files.length === 0) return;
             try {
                 if (files.length > 1) global.showToast(`Đang xử lý ${files.length} tệp...`);
+                const audioFiles = files.filter((f) => global.AudioVault && global.AudioVault.isAudioFile(f));
+                const otherFiles = files.filter((f) => !(global.AudioVault && global.AudioVault.isAudioFile(f)));
+                if (audioFiles.length > 0) {
+                    global.AudioVault.uploadAudioFiles(target, audioFiles);
+                }
+                if (otherFiles.length === 0) return;
+
                 const targetAtts = getPendingArrays(target).atts;
-                for (const file of files) {
+                for (const file of otherFiles) {
                     const isImg = file.type && file.type.startsWith('image/');
                     if (isImg) {
                         const res = await global.resizeAndStoreImageFile(file, 1600, false);
@@ -812,7 +823,7 @@
                     }
                 }
                 renderPendingChips(target);
-                global.showToast(files.length > 1 ? `Đã đính kèm ${files.length} tệp!` : `Đã đính kèm "${files[0].name}"`);
+                global.showToast(otherFiles.length > 1 ? `Đã đính kèm ${otherFiles.length} tệp!` : `Đã đính kèm "${otherFiles[0].name}"`);
             } catch (err) { global.openModalAlert('Lỗi đính kèm tệp: ' + err.message); }
         };
         picker.click();
@@ -827,11 +838,58 @@
         });
     }
 
+
+    async function appendAudioMessage(target = 'flow', audioAtt) {
+        if (!audioAtt || !activeOuId) return null;
+        const now = Date.now();
+        let themeIds = [], highlighted = false;
+        if (target === 'theme' && activeThemeId) {
+            const activeTh = mfThemes.find((t) => t.id === activeThemeId);
+            if (activeTh) {
+                themeIds = [activeTh.id];
+                if (activeTh.isSystemHighlight) highlighted = true;
+            }
+        }
+        const msg = {
+            id: 'mf_' + now + '_' + Math.random().toString(36).slice(2, 6),
+            ouId: activeOuId,
+            content: '',
+            stickers: [],
+            inlineStickers: [],
+            attachments: [MigrationEngine.deepClone(audioAtt)],
+            links: [],
+            themeIds, highlighted,
+            createdAt: now, timestamp: now, updatedAt: now, history: []
+        };
+        await MindGraphDB.putMindflowItem(msg);
+        mfItems.push(msg);
+        if (currentSubView === 'flow') {
+            populateTimeFilter('flow');
+            await renderFlowStream(true);
+        } else if (currentSubView === 'theme') {
+            renderThemeSelector();
+            populateTimeFilter('theme');
+            await renderThemeFlowStream(true);
+        }
+        return msg;
+    }
+
+    function getLoadedItemById(msgId) {
+        return mfItems.find((m) => m.id === msgId) || null;
+    }
+
+    async function refreshActiveStreamAfterAudioUpdate() {
+        if (!activeOuId) return;
+        mfItems = await MindGraphDB.getMindflowItemsByOU(activeOuId);
+        if (currentSubView === 'flow') await renderFlowStream(false);
+        else if (currentSubView === 'theme') await renderThemeFlowStream(false);
+    }
+
     async function sendMessage(target = 'flow') {
         const { atts, links, stickers, inputId } = getPendingArrays(target), input = document.getElementById(inputId);
         const text = (input.value || '').trim();
         if (!text && atts.length === 0 && links.length === 0 && stickers.length === 0) return;
-        if (global.Stickers) global.Stickers.closePicker();
+        if (global.Stickers) global.Stickers.closePicker(); if (global.AudioVault) { global.AudioVault.closeAudioMenu(); global.AudioVault.stopActivePlayback(); }
         const now = Date.now();
         let themeIds = [], highlighted = false;
         if (target === 'theme' && activeThemeId) {
@@ -2202,7 +2260,7 @@
         onEnter, flushSave, switchSubView, mindflowBack, getSubView, getNavState, restoreNavState, applyFastModeChange, toggleCoreFormatBar, openCoreMetaModal, saveCoreMetaModal, resetThemeSplit50, getPaneZoom, getPaneCollapseStates, coreUndo, coreRedo, coreApplyKeywords, openLandingNoteModal, saveLandingNoteModal,
         onTimeFilterChange, resetTimeFilter, toggleFilterBar, changeZoom, resetZoom,
         openAppearanceModal, previewAppearance, pickAppearanceBg, clearAppearanceBg, cancelAppearanceModal, saveAppearanceModal,
-        loadMoreMessages, scrollToLatest, pickComposerImage, pickComposerFile, promptComposerLink, removePending, insertStickerShortcode, addPendingSticker, sendStickerMessage, sendMessage,
+        loadMoreMessages, scrollToLatest, pickComposerImage, pickComposerFile, promptComposerLink, removePending, insertStickerShortcode, addPendingSticker, sendStickerMessage, appendAudioMessage, getLoadedItemById, refreshActiveStreamAfterAudioUpdate, sendMessage,
         openImageLightbox, downloadLightboxImage, downloadAttachment, downloadMsgImages, deleteMsgFromContext, deleteSelectedFromRootflow, downloadAllImagesInCurrentCore, openContextMenuAtEl, onMsgContextMenu, onMsgTouchStart, onMsgTouchMove, onMsgTouchEnd,
         enterBulkSelectMode, exitBulkSelectMode, onMsgCardClick, toggleSelectAllVisible, openBulkThemeModal, switchBulkThemeTab, createThemeInlineForBulk, applyBulkThemeModal, quickRemoveSelectedFromCurrentTheme, copyMsgContent, toggleHighlightMsg, openAddThemeModal, createThemeInlineAndSelect, saveAddThemeModal,
         openEditMsgModal, saveEditMsgModal, openHistoryModal,
