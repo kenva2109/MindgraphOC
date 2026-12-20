@@ -507,16 +507,9 @@
             mediaId: st.mediaId,
             name: st.name || 'sticker'
         };
-        if (instantSendMode) {
-            closePicker();
-            if (global.Mindflow && typeof global.Mindflow.sendStickerMessage === 'function') {
-                await global.Mindflow.sendStickerMessage(target, payload);
-            }
-        } else {
-            if (global.Mindflow && typeof global.Mindflow.addPendingSticker === 'function') {
-                global.Mindflow.addPendingSticker(target, payload);
-                global.showToast(`Đã chọn sticker "${st.name}" (bấm Gửi để gửi kèm tin)`);
-            }
+        if (global.Mindflow && typeof global.Mindflow.addPendingSticker === 'function') {
+            global.Mindflow.addPendingSticker(target, payload);
+            global.showToast(`Đã chọn sticker "${st.name}" — bấm ➤ để gửi`);
         }
     }
 

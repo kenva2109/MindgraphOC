@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mindhub-pwa-v14';
+const CACHE_NAME = 'mindhub-pwa-v15';
 const STATIC_ASSETS = [
   './',
   './index.html',

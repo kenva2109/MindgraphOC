@@ -15,6 +15,91 @@
     let ctxMsgId = null, ctxSource = 'flow', longPressTimer = null, touchStartX = 0, touchStartY = 0;
     let isBulkSelectMode = false, bulkSelectTarget = 'flow', selectedMsgIds = new Set(), bulkModalMode = 'add';
     let composeResizeRaf = null;
+
+    const FLOW_DRAFTS_LS_KEY = 'MINDHUB_FLOW_DRAFTS_V1';
+    let flowDrafts = {};
+    let draftSaveTimer = null;
+    let draftsLoaded = false;
+
+    function isTouchDevice() {
+        return (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+            || /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent || '');
+    }
+
+    function getDraftKey(target) {
+        if (!activeOuId) return null;
+        if (target === 'flow') return `flow:${activeOuId}`;
+        if (target === 'theme' && activeThemeId) return `theme:${activeOuId}:${activeThemeId}`;
+        return null;
+    }
+
+    async function loadFlowDraftsOnce() {
+        if (draftsLoaded) return;
+        draftsLoaded = true;
+        try {
+            const lsRaw = localStorage.getItem(FLOW_DRAFTS_LS_KEY);
+            if (lsRaw) {
+                const parsed = JSON.parse(lsRaw);
+                if (parsed && typeof parsed === 'object') flowDrafts = parsed;
+            }
+        } catch (_) {}
+        try {
+            const dbDrafts = await MindGraphDB.getSetting('flowDrafts', null);
+            if (dbDrafts && typeof dbDrafts === 'object') {
+                // Gộp bản từ IndexedDB nếu localStorage chưa có key đó
+                Object.keys(dbDrafts).forEach((k) => {
+                    if (flowDrafts[k] === undefined && typeof dbDrafts[k] === 'string') {
+                        flowDrafts[k] = dbDrafts[k];
+                    }
+                });
+            }
+        } catch (_) {}
+    }
+
+    function persistFlowDraftsNow(syncOnly = false) {
+        if (draftSaveTimer) { clearTimeout(draftSaveTimer); draftSaveTimer = null; }
+        try { localStorage.setItem(FLOW_DRAFTS_LS_KEY, JSON.stringify(flowDrafts)); } catch (_) {}
+        if (!syncOnly) {
+            MindGraphDB.setSetting('flowDrafts', flowDrafts).catch(() => {});
+        }
+    }
+
+    function schedulePersistFlowDrafts() {
+        if (draftSaveTimer) clearTimeout(draftSaveTimer);
+        draftSaveTimer = setTimeout(() => {
+            draftSaveTimer = null;
+            persistFlowDraftsNow(false);
+        }, 700);
+    }
+
+    function updateDraftFromComposer(target, inputEl) {
+        const key = getDraftKey(target);
+        if (!key || !inputEl) return;
+        const val = inputEl.value || '';
+        if (val) flowDrafts[key] = val;
+        else delete flowDrafts[key];
+        schedulePersistFlowDrafts();
+    }
+
+    function restoreDraftToComposer(target) {
+        const key = getDraftKey(target);
+        const inp = document.getElementById(target === 'flow' ? 'mf-compose-input' : 'mf-tf-compose-input');
+        if (!inp) return;
+        const draftText = (key && typeof flowDrafts[key] === 'string') ? flowDrafts[key] : '';
+        inp.value = draftText;
+        if (draftText) scheduleAutoResizeCompose(inp);
+        else { inp.style.height = ''; inp.style.overflowY = 'hidden'; }
+    }
+
+    function clearDraftForTarget(target) {
+        const key = getDraftKey(target);
+        if (!key) return;
+        if (flowDrafts[key] !== undefined) {
+            delete flowDrafts[key];
+            persistFlowDraftsNow(false);
+        }
+    }
+
     let editingMsgId = null, addThemeMsgId = null, editingLandingNoteIdx = null;
     let activeAppearTarget = null, appearBackup = null, pendingAppearBgRef = '';
     let activeLightboxMediaId = null, activeLightboxName = '';
@@ -94,7 +179,10 @@
         return hl;
     }
 
-    async function flushSave() { if (themeCoreDirty && activeThemeId) await saveThemeCore(true); }
+    async function flushSave() {
+        persistFlowDraftsNow(false);
+        if (themeCoreDirty && activeThemeId) await saveThemeCore(true);
+    }
 
     async function onEnter(ouId) {
         await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker();
@@ -103,6 +191,7 @@
         rootPendingAttachments = []; rootPendingLinks = []; rootPendingStickers = []; themePendingAttachments = []; themePendingLinks = []; themePendingStickers = [];
         const ou = await MindGraphDB.getOU(ouId); if (!ou) return;
         const badge = document.getElementById('mf-ou-badge'); if (badge) badge.innerText = ou.name;
+        await loadFlowDraftsOnce();
         mfUI = MigrationEngine.normalizeMindflowUI(ou.mindflowUI);
         mfItems = await MindGraphDB.getMindflowItemsByOU(ouId);
         mfThemes = await MindGraphDB.getMindflowThemesByOU(ouId);
@@ -150,6 +239,7 @@
             await applyPaneAppearance('flowAppearance');
             populateTimeFilter('flow');
             await renderFlowStream(true);
+            restoreDraftToComposer('flow');
             renderPendingChips('flow');
         } else if (sub === 'theme') {
             renderThemeSelector();
@@ -343,7 +433,7 @@
                     : '';
             }));
             const validSt = stParts.filter(Boolean).join('');
-            if (validSt) stickersHtml = `<div class="mf-msg-stickers">${validSt}</div>`;
+            if (validSt) stickersHtml = `<div class="mf-msg-stickers ${msg.content && msg.content.trim() ? 'mf-stickers-with-text' : 'mf-stickers-standalone'}">${validSt}</div>`;
         }
 
         let attachmentsHtml = '';
@@ -454,13 +544,14 @@
             : { atts: themePendingAttachments, links: themePendingLinks, stickers: themePendingStickers, barId: 'mf-tf-pending-bar', inputId: 'mf-tf-compose-input' };
     }
 
-    function renderPendingChips(target) {
+    async function renderPendingChips(target) {
         const { atts, links, stickers, barId } = getPendingArrays(target), box = document.getElementById(barId);
         if (!box) return;
         if (atts.length === 0 && links.length === 0 && stickers.length === 0) { box.style.display = 'none'; box.innerHTML = ''; return; }
         box.style.display = 'flex';
+        const stUrls = await Promise.all(stickers.map((s) => global.resolveMediaUrl('media://' + s.mediaId)));
         box.innerHTML =
-            stickers.map((s, i) => `<span class="mf-pending-chip">😊 ${global.escapeHtml(s.name || 'Sticker')} <button onclick="Mindflow.removePending('${target}', 'sticker', ${i})">✕</button></span>`).join('') +
+            stickers.map((s, i) => `<span class="mf-pending-chip mf-pending-sticker-chip">${stUrls[i] ? `<img src="${stUrls[i]}" class="mf-pending-sticker-thumb" alt="">` : '😊'}<span>${global.escapeHtml(s.name || 'Sticker')}</span><button onclick="Mindflow.removePending('${target}', 'sticker', ${i})">✕</button></span>`).join('') +
             atts.map((a, i) => `<span class="mf-pending-chip">${a.kind === 'image' ? '🖼' : '📎'} ${global.escapeHtml(a.name)} <button onclick="Mindflow.removePending('${target}', 'att', ${i})">✕</button></span>`).join('') +
             links.map((l, i) => `<span class="mf-pending-chip">🔗 ${global.escapeHtml(l.label || l.url)} <button onclick="Mindflow.removePending('${target}', 'link', ${i})">✕</button></span>`).join('');
     }
@@ -598,7 +689,7 @@
         };
         await MindGraphDB.putMindflowItem(msg);
         mfItems.push(msg);
-        input.value = ''; input.style.height = ''; input.style.overflowY = 'hidden'; atts.length = 0; links.length = 0; stickers.length = 0; renderPendingChips(target);
+        input.value = ''; input.style.height = ''; input.style.overflowY = 'hidden'; clearDraftForTarget(target); atts.length = 0; links.length = 0; stickers.length = 0; renderPendingChips(target);
         if (target === 'flow') { populateTimeFilter('flow'); await renderFlowStream(true); }
         else { renderThemeSelector(); populateTimeFilter('theme'); await renderThemeFlowStream(true); }
     }
@@ -1234,6 +1325,7 @@
                 ? 'Gửi tin trực tiếp vào Highlight (tự đồng bộ Rootflow)...'
                 : `Gửi tin trực tiếp vào #${theme.name} (tự đồng bộ Rootflow)...`;
         }
+        restoreDraftToComposer('theme');
 
         const ct = document.getElementById('mf-core-title'); if (ct) ct.value = theme.coreTitle || (theme.name + ' — Core');
         const aliasInput = document.getElementById('mf-core-aliases');
@@ -1778,14 +1870,31 @@
         if (eventsBound) return;
         eventsBound = true;
         document.addEventListener('click', () => hideContextMenu());
+        window.addEventListener('pagehide', () => persistFlowDraftsNow(true));
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persistFlowDraftsNow(true); });
         document.getElementById('mf-flow-stream')?.addEventListener('scroll', () => updateJumpButton('mf-flow-stream', 'mf-flow-jump-btn'), { passive: true });
         document.getElementById('mf-tf-stream')?.addEventListener('scroll', () => updateJumpButton('mf-tf-stream', 'mf-tf-jump-btn'), { passive: true });
 
         [['mf-compose-input', 'flow'], ['mf-tf-compose-input', 'theme']].forEach(([elId, target]) => {
             const inp = document.getElementById(elId); if (!inp) return;
-            inp.addEventListener('input', () => scheduleAutoResizeCompose(inp), { passive: true });
-            inp.addEventListener('glossary-expanded', () => scheduleAutoResizeCompose(inp));
-            inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(target); } });
+            inp.addEventListener('input', () => {
+                updateDraftFromComposer(target, inp);
+                scheduleAutoResizeCompose(inp);
+            }, { passive: true });
+            inp.addEventListener('glossary-expanded', () => {
+                updateDraftFromComposer(target, inp);
+                scheduleAutoResizeCompose(inp);
+            });
+            inp.addEventListener('blur', () => {
+                updateDraftFromComposer(target, inp);
+                persistFlowDraftsNow(true);
+            });
+            inp.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !isTouchDevice()) {
+                    e.preventDefault();
+                    sendMessage(target);
+                }
+            });
             inp.addEventListener('paste', async (e) => {
                 for (const item of (e.clipboardData?.items || [])) {
                     if (item.type && item.type.startsWith('image/')) {

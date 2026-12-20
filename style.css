@@ -1503,3 +1503,27 @@ body.fast-typing-mode #ctl-editor {
     font-size: 11.5px;
     opacity: 0.85;
 }
+
+
+/* =========================================================
+   v15: STICKER ICON MODE (WITH TEXT) + PENDING STICKER THUMB
+   ========================================================= */
+.mf-msg-stickers.mf-stickers-with-text {
+    gap: 5px;
+    margin-top: 4px;
+}
+.mf-msg-stickers.mf-stickers-with-text .mf-msg-sticker {
+    /* Khi đính kèm văn bản: hiển thị gọn như icon (khoảng 1.5–2 hàng chữ) */
+    max-height: 2.3em;
+    max-width: 3.4em;
+}
+.mf-pending-sticker-chip {
+    padding: 2px 7px 2px 4px !important;
+}
+.mf-pending-sticker-thumb {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    background: transparent !important;
+    flex-shrink: 0;
+}
