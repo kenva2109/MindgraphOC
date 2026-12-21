@@ -273,6 +273,9 @@
                 stickers: Array.isArray(it?.stickers) ? deepClone(it.stickers) : [],
                 inlineStickers: Array.isArray(it?.inlineStickers) ? deepClone(it.inlineStickers) : [],
                 links: Array.isArray(it?.links) ? deepClone(it.links) : [],
+                replyTo: (it?.replyTo && typeof it.replyTo === 'object' && it.replyTo.msgId)
+                    ? { msgId: String(it.replyTo.msgId), snippet: String(it.replyTo.snippet || '').slice(0, 180), createdAt: it.replyTo.createdAt || null }
+                    : null,
                 themeIds: Array.isArray(it?.themeIds) ? [...it.themeIds] : (Array.isArray(it?.tagIds) ? [...it.tagIds] : []),
                 highlighted: Boolean(it?.highlighted),
                 createdAt: created, timestamp: ts, updatedAt: it?.updatedAt || ts,

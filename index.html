@@ -351,6 +351,13 @@
                 </div>
                 <button style="padding:2px 7px; font-size:12px;" onclick="Mindflow.toggleFilterBar('flow', false)" title="Đóng thanh lọc">✕</button>
             </div>
+            <div id="mf-flow-search-wrap" class="mf-ondemand-search-bar">
+                <input type="search" id="mf-flow-search-input" spellcheck="false" autocomplete="off" placeholder="🔎 Tìm từ khóa (có/không dấu)..." oninput="Mindflow.onSearchInput('flow', this.value)" onkeydown="Mindflow.onSearchKeydown(event, 'flow')">
+                <span id="mf-flow-search-stat" class="mf-search-stat"></span>
+                <button id="mf-flow-search-prev" class="mf-search-nav-btn" disabled onclick="Mindflow.stepSearchMatch('flow', -1)" title="Kết quả cũ hơn">▲</button>
+                <button id="mf-flow-search-next" class="mf-search-nav-btn" disabled onclick="Mindflow.stepSearchMatch('flow', 1)" title="Kết quả mới hơn">▼</button>
+                <button class="mf-search-nav-btn" onclick="Mindflow.toggleSearchBar('flow', false)" title="Đóng tìm kiếm">✕</button>
+            </div>
             <div id="mf-flow-stage" class="mf-stage">
                 <div id="mf-flow-bg-layer" class="mf-stage-bg"></div><div id="mf-flow-overlay-layer" class="mf-stage-overlay"></div>
                 <div id="mf-flow-stream" class="mf-stream-scroll custom-scroll"><div id="mf-flow-stream-inner" class="mf-stream-inner"></div></div>
@@ -369,6 +376,7 @@
                 </div>
             </div>
             <div id="mf-flow-composer-wrap" class="mf-composer-wrap">
+                <div id="mf-flow-reply-bar" class="mf-reply-bar"></div>
                 <div id="mf-pending-bar" class="mf-pending-bar"></div>
                 <div class="mf-composer-row">
                     <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('flow')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('flow')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('flow')" title="Tệp">📎</button><button onclick="Mindflow.promptComposerLink('flow')" title="Link">🔗</button><button class="mf-audio-menu-trigger" onclick="AudioVault.toggleAudioMenu(this, 'flow')" title="Ghi tin thoại (≤1p) / Gửi file ghi âm lên Drive">🎙</button></div>
@@ -394,6 +402,13 @@
                         </div>
                         <button style="padding:2px 7px; font-size:12px;" onclick="Mindflow.toggleFilterBar('theme', false)" title="Đóng thanh lọc">✕</button>
                     </div>
+                    <div id="mf-tf-search-wrap" class="mf-ondemand-search-bar">
+                        <input type="search" id="mf-tf-search-input" spellcheck="false" autocomplete="off" placeholder="🔎 Tìm trong Theme..." oninput="Mindflow.onSearchInput('theme', this.value)" onkeydown="Mindflow.onSearchKeydown(event, 'theme')">
+                        <span id="mf-tf-search-stat" class="mf-search-stat"></span>
+                        <button id="mf-tf-search-prev" class="mf-search-nav-btn" disabled onclick="Mindflow.stepSearchMatch('theme', -1)" title="Kết quả cũ hơn">▲</button>
+                        <button id="mf-tf-search-next" class="mf-search-nav-btn" disabled onclick="Mindflow.stepSearchMatch('theme', 1)" title="Kết quả mới hơn">▼</button>
+                        <button class="mf-search-nav-btn" onclick="Mindflow.toggleSearchBar('theme', false)" title="Đóng tìm kiếm">✕</button>
+                    </div>
                     <div id="mf-tf-stage" class="mf-stage">
                         <div id="mf-tf-bg-layer" class="mf-stage-bg"></div><div id="mf-tf-overlay-layer" class="mf-stage-overlay"></div>
                         <div id="mf-tf-stream" class="mf-stream-scroll custom-scroll"><div id="mf-tf-stream-inner" class="mf-stream-inner"></div></div>
@@ -412,6 +427,7 @@
                         </div>
                     </div>
                     <div id="mf-tf-composer-wrap" class="mf-composer-wrap">
+                        <div id="mf-tf-reply-bar" class="mf-reply-bar"></div>
                         <div id="mf-tf-pending-bar" class="mf-pending-bar"></div>
                         <div class="mf-composer-row">
                             <div class="mf-composer-tools"><button onclick="Stickers.togglePicker('theme')" title="Gửi Sticker">😊</button><button onclick="Mindflow.pickComposerImage('theme')" title="Ảnh">🖼</button><button onclick="Mindflow.pickComposerFile('theme')">📎</button><button onclick="Mindflow.promptComposerLink('theme')">🔗</button><button class="mf-audio-menu-trigger" onclick="AudioVault.toggleAudioMenu(this, 'theme')" title="Ghi tin thoại (≤1p) / Gửi file ghi âm lên Drive">🎙</button></div>

@@ -1833,3 +1833,173 @@ body.fast-typing-mode #ctl-editor {
     .mf-composer-tools { gap: 2px !important; }
     .mf-composer-tools button { padding: 6px 6px !important; font-size: 13px !important; }
 }
+
+
+/* =========================================================
+   v18: FLOW KEYWORD SEARCH BAR + REPLY / QUOTE MESSAGE UI
+   ========================================================= */
+.mf-ondemand-search-bar {
+    display: none;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    z-index: 8;
+}
+.mf-ondemand-search-bar input[type="search"] {
+    flex: 1;
+    min-width: 90px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+}
+.mf-ondemand-search-bar input[type="search"]:focus {
+    border-color: var(--primary);
+}
+.mf-search-stat {
+    font-size: 11.5px;
+    font-weight: 700;
+    opacity: 0.82;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.mf-search-nav-btn {
+    padding: 4px 7px !important;
+    font-size: 11.5px !important;
+    min-width: 28px;
+    flex-shrink: 0;
+}
+mark.mf-search-hl {
+    background: #facc15;
+    color: #0f172a;
+    padding: 0 2px;
+    border-radius: 3px;
+    font-weight: 600;
+}
+
+.mf-msg-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+.mf-msg-reply-btn {
+    background: transparent !important;
+    border: none !important;
+    color: inherit !important;
+    font-size: 14px;
+    line-height: 1;
+    padding: 4px 6px;
+    border-radius: 6px;
+    opacity: 0.65;
+    flex-shrink: 0;
+}
+.mf-msg-reply-btn:hover {
+    opacity: 1;
+    background: rgba(148, 163, 184, 0.2) !important;
+}
+.mf-ctx-jump-btn {
+    padding: 2px 6px !important;
+    font-size: 10.5px !important;
+    border-radius: 999px !important;
+    background: rgba(37, 99, 235, 0.2) !important;
+    color: inherit !important;
+    border: 1px solid rgba(59, 130, 246, 0.45) !important;
+    white-space: nowrap;
+}
+.mf-bulk-selecting .mf-msg-card .mf-msg-reply-btn,
+.mf-bulk-selecting .mf-msg-card .mf-ctx-jump-btn,
+.mf-bulk-selecting .mf-msg-card .mf-reply-quote {
+    pointer-events: none;
+}
+
+/* Thanh báo đang trả lời phía trên ô nhập tin */
+.mf-reply-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px 5px 10px;
+    border-left: 3px solid var(--primary);
+    border-radius: 6px;
+    background: rgba(37, 99, 235, 0.12);
+}
+.mf-reply-bar-body {
+    min-width: 0;
+    flex: 1;
+}
+.mf-reply-bar-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--primary);
+    line-height: 1.3;
+}
+.mf-reply-bar-snippet {
+    font-size: 12px;
+    opacity: 0.86;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 1px;
+}
+.mf-reply-bar-close {
+    padding: 2px 7px !important;
+    font-size: 12px !important;
+    flex-shrink: 0;
+}
+
+/* Khung trích dẫn tin nhắn gốc bên trong thẻ tin nhắn */
+.mf-reply-quote {
+    border-left: 3px solid var(--primary);
+    background: rgba(148, 163, 184, 0.14);
+    border-radius: 6px;
+    padding: 5px 9px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    transition: background 0.15s ease;
+}
+.mf-reply-quote:hover {
+    background: rgba(148, 163, 184, 0.24);
+}
+.mf-reply-quote.is-deleted {
+    border-left-color: #94a3b8;
+    opacity: 0.78;
+}
+.mf-reply-quote-meta {
+    font-size: 0.74em;
+    font-weight: 700;
+    opacity: 0.85;
+}
+.mf-reply-deleted {
+    font-style: italic;
+    font-weight: 400;
+    opacity: 0.8;
+}
+.mf-reply-quote-text {
+    font-size: 0.85em;
+    opacity: 0.9;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+    line-height: 1.4;
+}
+
+/* Hiệu ứng nháy viền khi nhảy tới tin gốc */
+@keyframes mfJumpFlash {
+    0% { box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.85); border-color: #3b82f6; }
+    65% { box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.45); border-color: #3b82f6; }
+    100% { box-shadow: none; }
+}
+.mf-msg-card.mf-jump-flash {
+    animation: mfJumpFlash 1.8s ease-out;
+}
