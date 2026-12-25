@@ -628,9 +628,9 @@ function getSortedArray(arr, sortKey) {
     const [type, dir] = sortKey.split('-');
     const mult = dir === 'asc' ? 1 : -1;
     copy.sort((a, b) => {
-        if (type === 'name') return (a.name || '').localeCompare(b.name || '') * mult;
-        if (type === 'created') return ((parseInt((a.id || '').split('_')[1], 10) || 0) - (parseInt((b.id || '').split('_')[1], 10) || 0)) * mult;
-        if (type === 'modified') return ((a.updatedAt || 0) - (b.updatedAt || 0)) * mult;
+        if (type === 'name') return window.compareViText(a.name || '', b.name || '') * mult;
+        if (type === 'created') return (window.resolveItemCreatedTs(a) - window.resolveItemCreatedTs(b)) * mult;
+        if (type === 'modified') return ((a.updatedAt || window.resolveItemCreatedTs(a)) - (b.updatedAt || window.resolveItemCreatedTs(b))) * mult;
         return 0;
     });
     return copy;
@@ -744,6 +744,7 @@ function createFolder() {
                 fileOverlayColor: '#ffffff',
                 fileOverlayOpacity: 0.75,
                 order: foldersList.length,
+                createdAt: Date.now(),
                 updatedAt: Date.now()
             };
             foldersList.push(newFolder);
@@ -827,6 +828,7 @@ function createGraphFile() {
                 name: name.trim(),
                 thumb: '',
                 order: folderCount,
+                createdAt: now,
                 updatedAt: now,
                 nodes: {
                     [rootNodeId]: { id: rootNodeId, title: 'Gốc', content: '', x: 250, y: 200, subgraphIds: [] }
@@ -1870,24 +1872,19 @@ async function downloadActiveNodeImages() {
 window.downloadActiveNodeImages = downloadActiveNodeImages;
 
 document.getElementById('rte-content').addEventListener('paste', async (e) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-        if (item.type && item.type.startsWith('image/')) {
-            e.preventDefault();
+    await window.handleRichEditorPaste(e, {
+        onImageFile: async (file) => {
             saveSelection();
-            const file = item.getAsFile();
-            if (!file) return;
             try {
-                const { mediaId, blobUrl } = await resizeAndStoreImageFile(file, 1200, false);
+                const { mediaId, blobUrl } = await resizeAndStoreImageFile(file, 1400, false);
                 insertMediaImgToEditor(mediaId, blobUrl);
                 showToast('Đã dán ảnh và tối ưu vào IndexedDB!');
             } catch (err) {
                 openModalAlert('Lỗi dán ảnh: ' + err.message);
             }
-            return;
-        }
-    }
+        },
+        onAfterPlainPaste: () => handleEditorInput()
+    });
 });
 
 async function addNode() {
@@ -2002,6 +1999,7 @@ async function saveCurrentGraph(silent = false) {
         name: workingGraphMeta.name,
         thumb: workingGraphMeta.thumb || '',
         order: workingGraphMeta.order ?? 0,
+        createdAt: workingGraphMeta.createdAt || window.resolveItemCreatedTs(workingGraphMeta),
         updatedAt: now,
         nodes: workingGraph.nodes,
         edges: workingGraph.edges,
@@ -2107,7 +2105,7 @@ async function loadMindgraphForOU(ouId) {
     appGlossary = MigrationEngine.normalizeGlossary(ou.glossary);
     foldersList = await MindGraphDB.getFoldersByOU(ouId);
     const allGraphs = await MindGraphDB.getGraphsByOU(ouId);
-    filesList = allGraphs.map((g) => ({ id: g.id, ouId: g.ouId || ouId, folderId: g.folderId, name: g.name, thumb: g.thumb || '', order: g.order ?? 0, updatedAt: g.updatedAt || 0, nodeCount: Object.keys(g.nodes || {}).length }));
+    filesList = allGraphs.map((g) => ({ id: g.id, ouId: g.ouId || ouId, folderId: g.folderId, name: g.name, thumb: g.thumb || '', order: g.order ?? 0, createdAt: g.createdAt || window.resolveItemCreatedTs(g), updatedAt: g.updatedAt || 0, nodeCount: Object.keys(g.nodes || {}).length }));
 
     if (window.ThemeDictionary) await ThemeDictionary.refreshForOU(ouId);
     await applyThemeSettings();

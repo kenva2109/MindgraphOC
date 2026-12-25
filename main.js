@@ -776,6 +776,97 @@ window.closeHeaderMenu = closeHeaderMenu;
    CHẾ ĐỘ GÕ NHANH (PLAIN-TEXT TEXTAREA CHO ĐIỆN THOẠI)
    Bảo toàn ảnh bằng token [[IMG:mediaId|width]] để không mất ảnh khi chuyển qua lại
    ============================================== */
+
+/* ==============================================
+   TIỆN ÍCH SẮP XẾP TIẾNG VIỆT & DÁN THUẦN CHỮ (KHÔNG ĐỊNH DẠNG)
+   ============================================== */
+function compareViText(a, b) {
+    return String(a || '').localeCompare(String(b || ''), 'vi', { numeric: true, sensitivity: 'base' });
+}
+window.compareViText = compareViText;
+
+function resolveItemCreatedTs(item) {
+    if (!item) return 0;
+    if (typeof item.createdAt === 'number' && item.createdAt > 0) return item.createdAt;
+    const m = String(item.id || '').match(/_(\d{10,})/);
+    if (m) return parseInt(m[1], 10) || 0;
+    return Number(item.updatedAt) || 0;
+}
+window.resolveItemCreatedTs = resolveItemCreatedTs;
+
+let plainTextPasteEnabled = true;
+window.isPlainTextPasteEnabled = () => plainTextPasteEnabled;
+
+function insertPlainTextAtSelection(rawText) {
+    const text = String(rawText || '').replace(/\r\n?/g, '\n');
+    if (!text) return true;
+    try {
+        if (document.execCommand('insertText', false, text)) return true;
+    } catch (_) {}
+    // Fallback bằng Selection / Range nếu trình duyệt không hỗ trợ execCommand('insertText')
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return false;
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    const frag = document.createDocumentFragment();
+    const lines = text.split('\n');
+    let lastNode = null;
+    lines.forEach((line, idx) => {
+        if (idx > 0) {
+            const br = document.createElement('br');
+            frag.appendChild(br);
+            lastNode = br;
+        }
+        if (line) {
+            const tn = document.createTextNode(line);
+            frag.appendChild(tn);
+            lastNode = tn;
+        }
+    });
+    range.insertNode(frag);
+    if (lastNode) {
+        const nextRange = document.createRange();
+        nextRange.setStartAfter(lastNode);
+        nextRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+    }
+    return true;
+}
+window.insertPlainTextAtSelection = insertPlainTextAtSelection;
+
+async function handleRichEditorPaste(e, { onImageFile = null, onAfterPlainPaste = null } = {}) {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const plainText = cd.getData('text/plain') || '';
+    const items = Array.from(cd.items || []);
+    const imgItem = items.find((it) => it.kind === 'file' && it.type && it.type.startsWith('image/'));
+
+    // Chỉ xử lý dán ảnh khi clipboard thực sự là ảnh (không có văn bản đi kèm, tránh bị Word/Excel đẩy ảnh chụp thừa)
+    if (imgItem && !plainText.trim() && typeof onImageFile === 'function') {
+        e.preventDefault();
+        const file = imgItem.getAsFile();
+        if (file) await onImageFile(file);
+        return;
+    }
+
+    if (plainTextPasteEnabled && plainText) {
+        e.preventDefault();
+        insertPlainTextAtSelection(plainText);
+        if (typeof onAfterPlainPaste === 'function') onAfterPlainPaste();
+    }
+}
+window.handleRichEditorPaste = handleRichEditorPaste;
+
+async function togglePlainTextPasteMode() {
+    plainTextPasteEnabled = !plainTextPasteEnabled;
+    await MindGraphDB.runWithoutDirtyNotify(() => MindGraphDB.setSetting('plainTextPasteEnabled', plainTextPasteEnabled));
+    showToast(plainTextPasteEnabled
+        ? '📋 Đã BẬT Dán chỉ nội dung (tự động bỏ định dạng thừa)'
+        : '🎨 Đã TẮT Dán thuần chữ (giữ nguyên định dạng gốc khi dán)');
+}
+window.togglePlainTextPasteMode = togglePlainTextPasteMode;
+
 let fastTypingMode = false;
 window.isFastTypingMode = () => fastTypingMode;
 
@@ -847,6 +938,7 @@ function openHeaderMenu(btnEl, context) {
     pop.dataset.ctx = context;
 
     const fastItem = `<button onclick="closeHeaderMenu(); toggleFastTypingMode()">⚡ Gõ nhanh (Textarea): <b>${fastTypingMode ? 'Bật' : 'Tắt'}</b></button>`;
+    const plainPasteItem = `<button onclick="closeHeaderMenu(); togglePlainTextPasteMode()">📋 Dán không định dạng: <b>${plainTextPasteEnabled ? 'Bật' : 'Tắt'}</b></button>`;
     const spellItem = `<button onclick="closeHeaderMenu(); toggleSpellcheckSetting()">🔤 Chính tả trình duyệt: <b>${spellcheckEnabled ? 'Bật' : 'Tắt'}</b></button>`;
     const abbrItem = `<button onclick="closeHeaderMenu(); Abbreviations.open()">⌨️ Bảng Viết Tắt (Toàn web)</button>`;
     const stickerItem = `<button onclick="closeHeaderMenu(); Stickers.openManagerModal()">😊 Kho Sticker (Toàn web)</button>`;
@@ -873,6 +965,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('full-web')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
+            ${plainPasteItem}
             ${spellItem}
         `;
     } else if (context === 'ou-hub') {
@@ -888,6 +981,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('core-ou')">📦 Sao lưu thủ công OU (.zip)</button>
             ${storageItem}
             ${fastItem}
+            ${plainPasteItem}
             ${spellItem}
         `;
     } else if (context === 'mindgraph') {
@@ -913,6 +1007,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindgraph')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
+            ${plainPasteItem}
             ${spellItem}
         `;
     } else if (context === 'cometolive') {
@@ -933,6 +1028,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('core-cometolive')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
+            ${plainPasteItem}
             ${spellItem}
         `;
     } else if (context === 'mindflow') {
@@ -964,6 +1060,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
                 ${fastItem}
+            ${plainPasteItem}
                 ${spellItem}
             `;
         } else if (sub === 'theme') {
@@ -1027,6 +1124,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
                 ${fastItem}
+            ${plainPasteItem}
                 ${spellItem}
             `;
         } else {
@@ -1041,6 +1139,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('core-mindflow')">📦 Sao lưu thủ công (.zip)</button>
                 ${storageItem}
                 ${fastItem}
+            ${plainPasteItem}
                 ${spellItem}
             `;
         }
@@ -1055,6 +1154,7 @@ function openHeaderMenu(btnEl, context) {
             <button onclick="closeHeaderMenu(); openBackupCenter('core-lorenet')">📦 Sao lưu thủ công (.zip)</button>
             ${storageItem}
             ${fastItem}
+            ${plainPasteItem}
             ${spellItem}
         `;
     }
@@ -1089,6 +1189,7 @@ async function bootApp() {
         if (window.AudioVault) await AudioVault.init();
         applySpellcheckSetting(await MindGraphDB.getSetting('spellcheckEnabled', false));
         applyFastTypingBodyClass(await MindGraphDB.getSetting('fastTypingMode', false));
+        plainTextPasteEnabled = (await MindGraphDB.getSetting('plainTextPasteEnabled', true)) !== false;
         await HomePortal.load();
 
         // Chống vòng lặp sập (Crash-loop guard) khi tự mở lại phiên làm việc cũ

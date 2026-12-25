@@ -258,10 +258,30 @@
                         <b style="font-size:13px;">📁 Thư mục</b>
                         <div style="display:flex; gap:4px;"><button class="btn-primary" style="padding:4px 8px; font-size:11px;" onclick="ComeToLive.createFolder()">+ Thư mục</button><button style="padding:4px 7px; font-size:11px;" onclick="ComeToLive.toggleSidebar(false)">◀</button></div>
                     </div>
+                    <div class="ctl-sort-bar">
+                        <select id="ctl-folder-sort" class="ctl-sort-select" onchange="ComeToLive.setSort('folder', this.value)" title="Sắp xếp thư mục">
+                            <option value="name-asc">Tên: A → Z</option>
+                            <option value="name-desc">Tên: Z → A</option>
+                            <option value="created-desc">Tạo: Mới → Cũ</option>
+                            <option value="created-asc">Tạo: Cũ → Mới</option>
+                            <option value="modified-desc">Sửa: Mới → Cũ</option>
+                            <option value="modified-asc">Sửa: Cũ → Mới</option>
+                        </select>
+                    </div>
                     <div id="ctl-folder-list" class="ctl-side-list custom-scroll"></div>
                 </div>
                 <div class="ctl-side-block docs-block">
                     <div class="ctl-side-head"><b style="font-size:13px;">📄 Tài liệu</b><button class="btn-primary" style="padding:4px 8px; font-size:11px;" onclick="ComeToLive.createDoc()">+ Tài liệu</button></div>
+                    <div class="ctl-sort-bar">
+                        <select id="ctl-doc-sort" class="ctl-sort-select" onchange="ComeToLive.setSort('doc', this.value)" title="Sắp xếp tài liệu">
+                            <option value="name-asc">Tên: A → Z</option>
+                            <option value="name-desc">Tên: Z → A</option>
+                            <option value="created-desc">Tạo: Mới → Cũ</option>
+                            <option value="created-asc">Tạo: Cũ → Mới</option>
+                            <option value="modified-desc">Sửa: Mới → Cũ</option>
+                            <option value="modified-asc">Sửa: Cũ → Mới</option>
+                        </select>
+                    </div>
                     <div id="ctl-doc-list" class="ctl-side-list custom-scroll"></div>
                 </div>
             </aside>
@@ -776,7 +796,15 @@
             <p style="font-size:12px; opacity:0.8; margin:6px 0 8px 0;">
                 Mọi sticker đều giữ nền trong suốt và tự nén chuẩn ≤ 320×320px, ≤ 120 KB để hiển thị sắc nét (cao tối đa 4 hàng chữ) và đồng bộ nhẹ lên Google Drive.
             </p>
-            <input type="text" id="sticker-mgr-search" class="modal-input" style="margin:0 0 10px 0;" spellcheck="false" placeholder="🔍 Tìm sticker theo tên..." oninput="Stickers.renderManagerGrid()">
+            <div class="modal-search-sort-row">
+                <input type="text" id="sticker-mgr-search" class="modal-input" style="margin:0; flex:1;" spellcheck="false" placeholder="🔍 Tìm sticker theo tên..." oninput="Stickers.renderManagerGrid()">
+                <select id="sticker-mgr-sort" class="ctl-sort-select" style="width:auto; flex-shrink:0;" onchange="Stickers.setSortOrder(this.value)" title="Sắp xếp Sticker">
+                    <option value="created-desc">Tạo: Mới → Cũ</option>
+                    <option value="created-asc">Tạo: Cũ → Mới</option>
+                    <option value="name-asc">Tên: A → Z</option>
+                    <option value="name-desc">Tên: Z → A</option>
+                </select>
+            </div>
             <div id="sticker-mgr-grid" class="sticker-mgr-grid custom-scroll"></div>
         </div>
     </div>
@@ -918,9 +946,19 @@
                 <h2 style="margin:0; font-size:17px;">⌨️ Bảng Viết Tắt (Dùng chung toàn web)</h2>
                 <button onclick="Abbreviations.close()" style="font-size:16px; padding:2px 8px;">✕</button>
             </div>
-            <p style="font-size:12.5px; opacity:0.8; margin:6px 0 12px 0;">
+            <p style="font-size:12.5px; opacity:0.8; margin:6px 0 8px 0;">
                 Hoạt động ở mọi ô gõ trên toàn bộ các OU (IME-safe, không làm lag bàn phím di động). Gõ <b>/từ/</b> để bỏ qua thay thế.
             </p>
+            <div class="modal-sort-row">
+                <label for="abbr-sort-select">Sắp xếp:</label>
+                <select id="abbr-sort-select" class="ctl-sort-select" onchange="Abbreviations.setSortOrder(this.value)">
+                    <option value="manual">Thứ tự lưu gốc</option>
+                    <option value="key-asc">Viết tắt: A → Z</option>
+                    <option value="key-desc">Viết tắt: Z → A</option>
+                    <option value="val-asc">Từ đầy đủ: A → Z</option>
+                    <option value="val-desc">Từ đầy đủ: Z → A</option>
+                </select>
+            </div>
             <div class="gl-content active custom-scroll">
                 <div id="list-abbr" style="display:flex; flex-direction:column; gap:8px;"></div>
                 <button class="btn-primary" style="width:140px; align-self:center; margin-top:10px;" onclick="Abbreviations.addItem()">+ Thêm viết tắt</button>
@@ -945,7 +983,16 @@
             <p style="font-size:12.5px; opacity:0.8; margin:6px 0 10px 0;">
                 Đồng bộ 100% với danh sách Theme của OU này. Định nghĩa tóm tắt được lấy trực tiếp từ các <b>Component</b> trong Core; bấm <b>↗ Chi tiết Theme</b> để xem &amp; chỉnh sửa đầy đủ Description.
             </p>
-            <input type="text" id="dict-search-input" class="modal-input" style="margin:0 0 10px 0;" placeholder="🔍 Tìm theo tên Theme, từ đồng nghĩa hoặc nội dung Component..." oninput="ThemeDictionary.renderModalList()">
+            <div class="modal-search-sort-row">
+                <input type="text" id="dict-search-input" class="modal-input" style="margin:0; flex:1;" placeholder="🔍 Tìm theo tên Theme, từ đồng nghĩa hoặc nội dung Component..." oninput="ThemeDictionary.renderModalList()">
+                <select id="dict-sort-select" class="ctl-sort-select" style="width:auto; flex-shrink:0;" onchange="ThemeDictionary.setSortOrder(this.value)" title="Sắp xếp Từ điển">
+                    <option value="name-asc">Tên: A → Z</option>
+                    <option value="name-desc">Tên: Z → A</option>
+                    <option value="created-desc">Tạo: Mới → Cũ</option>
+                    <option value="created-asc">Tạo: Cũ → Mới</option>
+                    <option value="modified-desc">Sửa: Mới → Cũ</option>
+                </select>
+            </div>
             <div id="dict-theme-list" class="custom-scroll" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding-right:4px;"></div>
 
             <div id="dict-legacy-box" style="display:none; margin-top:12px; padding-top:10px; border-top:1px dashed var(--border);">

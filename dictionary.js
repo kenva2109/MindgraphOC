@@ -296,6 +296,17 @@
     }
 
     // --- Modal UI: Từ điển Theme (Đồng bộ theo OU) ---
+    const DICT_SORT_LS_KEY = 'MINDHUB_DICT_SORT_V1';
+    let dictSortOrder = (() => {
+        try { return localStorage.getItem(DICT_SORT_LS_KEY) || 'name-asc'; } catch (_) { return 'name-asc'; }
+    })();
+
+    function setSortOrder(order) {
+        dictSortOrder = order || 'name-asc';
+        try { localStorage.setItem(DICT_SORT_LS_KEY, dictSortOrder); } catch (_) {}
+        renderModalList();
+    }
+
     async function open(searchQuery = '') {
         const ou = global.getCurrentOU ? global.getCurrentOU() : null;
         if (!ou) {
@@ -306,6 +317,8 @@
         document.getElementById('dict-ou-name').innerText = ou.name;
         const searchInp = document.getElementById('dict-search-input');
         if (searchInp) searchInp.value = searchQuery || '';
+        const sortSel = document.getElementById('dict-sort-select');
+        if (sortSel) sortSel.value = dictSortOrder;
         await renderModalList();
         document.getElementById('dictionary-modal').style.display = 'flex';
     }
@@ -324,6 +337,17 @@
             if ((th.name || '').toLowerCase().includes(q)) return true;
             if ((th.aliases || []).some((a) => a.toLowerCase().includes(q))) return true;
             return getThemeComponentSummaries(th).some((c) => c.toLowerCase().includes(q));
+        });
+
+        const cmp = global.compareViText || ((a, b) => String(a || '').localeCompare(String(b || ''), 'vi', { numeric: true, sensitivity: 'base' }));
+        const getCreated = global.resolveItemCreatedTs || ((x) => x.createdAt || x.updatedAt || 0);
+        const [sType, sDir] = String(dictSortOrder || 'name-asc').split('-');
+        const mult = sDir === 'desc' ? -1 : 1;
+        filtered.sort((a, b) => {
+            if (sType === 'name') return cmp(a.name || '', b.name || '') * mult;
+            if (sType === 'created') return (getCreated(a) - getCreated(b)) * mult;
+            if (sType === 'modified') return ((a.updatedAt || getCreated(a)) - (b.updatedAt || getCreated(b))) * mult;
+            return 0;
         });
 
         if (filtered.length === 0) {
@@ -448,6 +472,7 @@
         jumpToTheme,
         open,
         close,
+        setSortOrder,
         renderModalList,
         createThemeFromDict,
         convertLegacyKwToTheme,

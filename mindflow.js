@@ -2223,13 +2223,10 @@
             if (!ed.dataset.pasteBound) {
                 ed.dataset.pasteBound = '1';
                 ed.addEventListener('paste', async (e) => {
-                    for (const item of (e.clipboardData?.items || [])) {
-                        if (item.type && item.type.startsWith('image/')) {
-                            e.preventDefault();
+                    await global.handleRichEditorPaste(e, {
+                        onImageFile: async (file) => {
                             activeCoreCompId = cid;
                             saveCoreSelection();
-                            const file = item.getAsFile();
-                            if (!file) return;
                             try {
                                 const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, false);
                                 restoreCoreSelection();
@@ -2237,9 +2234,9 @@
                                 onCoreDescInput(cid);
                                 global.showToast('Đã dán ảnh vào Description!');
                             } catch (_) {}
-                            return;
-                        }
-                    }
+                        },
+                        onAfterPlainPaste: () => onCoreDescInput(cid)
+                    });
                 });
             }
         });

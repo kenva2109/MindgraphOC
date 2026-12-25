@@ -145,6 +145,67 @@
     }
 
 
+
+    const CTL_SORT_LS_KEY = 'MINDHUB_CTL_SORT_V1';
+    let ctlSort = (() => {
+        try {
+            const raw = localStorage.getItem(CTL_SORT_LS_KEY);
+            if (raw) {
+                const p = JSON.parse(raw);
+                if (p && typeof p === 'object') {
+                    return { folderSort: p.folderSort || 'created-asc', docSort: p.docSort || 'modified-desc' };
+                }
+            }
+        } catch (_) {}
+        return { folderSort: 'created-asc', docSort: 'modified-desc' };
+    })();
+
+    function sortCtlArray(arr, sortKey, isDoc = false) {
+        const copy = [...(arr || [])];
+        const [type, dir] = String(sortKey || 'modified-desc').split('-');
+        const mult = dir === 'asc' ? 1 : -1;
+        copy.sort((a, b) => {
+            if (type === 'name') {
+                const na = isDoc ? (a.title || 'Chưa đặt tên') : (a.name || '');
+                const nb = isDoc ? (b.title || 'Chưa đặt tên') : (b.name || '');
+                return global.compareViText(na, nb) * mult;
+            }
+            if (type === 'created') {
+                return (resolveDocCreatedAt(a) - resolveDocCreatedAt(b)) * mult;
+            }
+            if (type === 'modified') {
+                const ma = a.updatedAt || resolveDocCreatedAt(a);
+                const mb = b.updatedAt || resolveDocCreatedAt(b);
+                return (ma - mb) * mult;
+            }
+            return ((a.order ?? 0) - (b.order ?? 0));
+        });
+        return copy;
+    }
+
+    function setSort(kind, val) {
+        if (kind === 'folder') ctlSort.folderSort = val;
+        else ctlSort.docSort = val;
+        try { localStorage.setItem(CTL_SORT_LS_KEY, JSON.stringify(ctlSort)); } catch (_) {}
+        MindGraphDB.runWithoutDirtyNotify(() => MindGraphDB.setSetting('ctlSortSettings', ctlSort)).catch(() => {});
+        if (kind === 'folder') renderFolderList();
+        else renderDocList();
+    }
+
+    async function syncSortControls() {
+        try {
+            const saved = await MindGraphDB.getSetting('ctlSortSettings', null);
+            if (saved && typeof saved === 'object') {
+                if (saved.folderSort) ctlSort.folderSort = saved.folderSort;
+                if (saved.docSort) ctlSort.docSort = saved.docSort;
+            }
+        } catch (_) {}
+        const fs = document.getElementById('ctl-folder-sort');
+        if (fs) fs.value = ctlSort.folderSort;
+        const ds = document.getElementById('ctl-doc-sort');
+        if (ds) ds.value = ctlSort.docSort;
+    }
+
     function resolveDocCreatedAt(doc) {
         if (doc?.createdAt) return doc.createdAt;
         const m = String(doc?.id || '').match(/_(\d{10,})/);
@@ -219,7 +280,7 @@
             await MindGraphDB.putCtlFolder(defFolder); ctlFolders.push(defFolder);
         }
         activeFolderId = ctlFolders[0]?.id || null;
-        renderFolderList(); renderDocList(); showEmptyEditor();
+        await syncSortControls(); renderFolderList(); renderDocList(); showEmptyEditor();
         if (window.innerWidth <= 860) toggleSidebar(true);
 
         const editorEl = document.getElementById('ctl-editor');
@@ -227,16 +288,19 @@
         if (!editorEl.dataset.pasteBound) {
             editorEl.dataset.pasteBound = '1';
             editorEl.addEventListener('paste', async (e) => {
-                const items = e.clipboardData?.items; if (!items) return;
-                for (const item of items) {
-                    if (item.type && item.type.startsWith('image/')) {
-                        e.preventDefault(); saveSelection();
-                        const file = item.getAsFile(); if (!file) return;
-                        try { const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, false); insertImgHtml(mediaId, blobUrl); global.showToast('Đã dán ảnh!'); }
-                        catch (err) { global.openModalAlert('Lỗi dán ảnh: ' + err.message); }
-                        return;
-                    }
-                }
+                await global.handleRichEditorPaste(e, {
+                    onImageFile: async (file) => {
+                        saveSelection();
+                        try {
+                            const { mediaId, blobUrl } = await global.resizeAndStoreImageFile(file, 1400, false);
+                            insertImgHtml(mediaId, blobUrl);
+                            global.showToast('Đã dán ảnh!');
+                        } catch (err) {
+                            global.openModalAlert('Lỗi dán ảnh: ' + err.message);
+                        }
+                    },
+                    onAfterPlainPaste: () => scheduleAutoSave()
+                });
             });
         }
     }
@@ -250,7 +314,8 @@
 
     function renderFolderList() {
         const el = document.getElementById('ctl-folder-list'); if (!el) return;
-        el.innerHTML = ctlFolders.map((f) => `
+        const sortedFolders = sortCtlArray(ctlFolders, ctlSort.folderSort, false);
+        el.innerHTML = sortedFolders.map((f) => `
             <div class="ctl-list-item ${f.id === activeFolderId ? 'active' : ''}" onclick="ComeToLive.selectFolder('${f.id}')">
                 <span class="ctl-item-name">📁 ${global.escapeHtml(f.name)} <small style="opacity:0.65;">(${ctlDocs.filter((d) => d.folderId === f.id).length})</small></span>
                 <div class="ctl-item-actions" onclick="event.stopPropagation()">
@@ -263,7 +328,7 @@
 
     function renderDocList() {
         const el = document.getElementById('ctl-doc-list'); if (!el) return;
-        const docs = ctlDocs.filter((d) => d.folderId === activeFolderId);
+        const docs = sortCtlArray(ctlDocs.filter((d) => d.folderId === activeFolderId), ctlSort.docSort, true);
         if (docs.length === 0) { el.innerHTML = `<div style="padding:14px; text-align:center; font-size:12px; opacity:0.65;">Chưa có tài liệu nào.</div>`; return; }
         el.innerHTML = docs.map((d) => `
             <div class="ctl-list-item ${d.id === activeDocId ? 'active' : ''}" onclick="ComeToLive.openDoc('${d.id}')">

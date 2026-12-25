@@ -404,9 +404,22 @@
     /* ==============================================
        KHO STICKER DÙNG CHUNG (QUẢN LÝ TOÀN WEB)
        ============================================== */
+    const STICKER_SORT_LS_KEY = 'MINDHUB_STICKER_SORT_V1';
+    let stickerSortOrder = (() => {
+        try { return localStorage.getItem(STICKER_SORT_LS_KEY) || 'created-desc'; } catch (_) { return 'created-desc'; }
+    })();
+
+    function setSortOrder(order) {
+        stickerSortOrder = order || 'created-desc';
+        try { localStorage.setItem(STICKER_SORT_LS_KEY, stickerSortOrder); } catch (_) {}
+        renderManagerGrid();
+    }
+
     async function openManagerModal() {
         closePicker();
         document.getElementById('sticker-mgr-search').value = '';
+        const sel = document.getElementById('sticker-mgr-sort');
+        if (sel) sel.value = stickerSortOrder;
         await renderManagerGrid();
         document.getElementById('sticker-manager-modal').style.display = 'flex';
     }
@@ -425,6 +438,13 @@
         const filtered = stickersList.filter((s) =>
             !q || (s.name || '').toLowerCase().includes(q) || (s.code || '').toLowerCase().includes(q)
         );
+        const cmp = global.compareViText || ((a, b) => String(a || '').localeCompare(String(b || ''), 'vi', { numeric: true, sensitivity: 'base' }));
+        const [sType, sDir] = String(stickerSortOrder || 'created-desc').split('-');
+        const mult = sDir === 'asc' ? 1 : -1;
+        filtered.sort((a, b) => {
+            if (sType === 'name') return cmp(a.name || a.code || '', b.name || b.code || '') * mult;
+            return ((a.createdAt || 0) - (b.createdAt || 0)) * mult;
+        });
         if (filtered.length === 0) {
             grid.innerHTML = `<div class="sticker-empty-hint">${
                 stickersList.length === 0
@@ -561,7 +581,7 @@
         load, save, getList, findByCode, extractCodesFromText,
         triggerBatchUpload,
         openCreatorModal, closeCreatorModal, pickCreatorImage, onCreatorRemoveBgToggle, onCreatorToleranceChange, saveFromCreator,
-        openManagerModal, closeManagerModal, renderManagerGrid, renameSticker, downloadSticker, deleteSticker,
+        setSortOrder, openManagerModal, closeManagerModal, renderManagerGrid, renameSticker, downloadSticker, deleteSticker,
         togglePicker, closePicker, renderPickerGrid, onPickSticker
     };
 })(window);

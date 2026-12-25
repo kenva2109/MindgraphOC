@@ -2003,3 +2003,92 @@ mark.mf-search-hl {
 .mf-msg-card.mf-jump-flash {
     animation: mfJumpFlash 1.8s ease-out;
 }
+
+
+/* =========================================================
+   v19: CHỐNG TỰ PHÓNG TO KHI GÕ TRÊN ĐIỆN THOẠI (iOS WEBKIT)
+        + THANH SẮP XẾP TÀI LIỆU / THƯ MỤC / VIẾT TẮT / TỪ ĐIỂN
+   ========================================================= */
+button, a, input, textarea, select, [contenteditable="true"] {
+    touch-action: manipulation;
+}
+
+.ctl-sort-bar {
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    flex-shrink: 0;
+}
+.ctl-sort-select {
+    width: 100%;
+    padding: 4px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text);
+    font-size: 12px;
+    outline: none;
+}
+.modal-sort-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+}
+.modal-sort-row label {
+    white-space: nowrap;
+    opacity: 0.8;
+    font-weight: 600;
+}
+.modal-sort-row .ctl-sort-select {
+    max-width: 220px;
+}
+.modal-search-sort-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+}
+
+/* Chặn triệt để lỗi Safari/WebKit trên iPhone & iPad tự động phóng to viewport khi chạm vào ô có font-size < 16px */
+@media (pointer: coarse), (max-width: 820px) {
+    input[type="text"],
+    input[type="search"],
+    input[type="email"],
+    input[type="url"],
+    input[type="password"],
+    input[type="number"],
+    textarea,
+    select,
+    [contenteditable="true"],
+    .mf-compose-input,
+    #ctl-doc-title,
+    #ctl-editor,
+    #ctl-fast-textarea,
+    #rte-content,
+    #rte-fast-textarea,
+    #node-title-input,
+    #mf-core-new-comp-input,
+    .mf-comp-desc-editor,
+    .mf-comp-desc-textarea,
+    #mf-flow-search-input,
+    #mf-tf-search-input,
+    .modal-input,
+    .gl-item input {
+        font-size: 16px !important;
+    }
+
+    /* Giữ chiều cao thanh header 40px và thanh công cụ vẫn gọn dù select đạt chuẩn 16px */
+    #mf-theme-select,
+    .ctl-toolbar select,
+    .rte-toolbar select,
+    .mf-ondemand-filter-bar select,
+    .ctl-sort-select,
+    .view-ctrl {
+        height: 30px !important;
+        padding: 1px 6px !important;
+        line-height: 1.2 !important;
+    }
+}

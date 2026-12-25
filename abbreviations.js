@@ -253,7 +253,35 @@
         }, true);
     }
 
-    // --- Modal UI: Bảng Viết Tắt ---
+    // --- Modal UI: Bảng Viết Tắt + Sắp xếp A-Z / Z-A ---
+    const ABBR_SORT_LS_KEY = 'MINDHUB_ABBR_SORT_V1';
+    let abbrSortOrder = (() => {
+        try { return localStorage.getItem(ABBR_SORT_LS_KEY) || 'manual'; } catch (_) { return 'manual'; }
+    })();
+
+    function applyAbbrSortInPlace() {
+        if (abbrSortOrder === 'manual') return;
+        const cmp = global.compareViText || ((a, b) => String(a || '').localeCompare(String(b || ''), 'vi', { numeric: true, sensitivity: 'base' }));
+        const nonEmpty = abbrList.filter((i) => (i.key || '').trim() !== '' || (i.val || '').trim() !== '');
+        const blanks = abbrList.filter((i) => (i.key || '').trim() === '' && (i.val || '').trim() === '');
+        const [field, dir] = abbrSortOrder.split('-');
+        const mult = dir === 'desc' ? -1 : 1;
+        nonEmpty.sort((a, b) => {
+            const va = field === 'val' ? (a.val || a.key || '') : (a.key || '');
+            const vb = field === 'val' ? (b.val || b.key || '') : (b.key || '');
+            return cmp(va, vb) * mult;
+        });
+        abbrList = [...nonEmpty, ...blanks];
+    }
+
+    function setSortOrder(order) {
+        syncInputs();
+        abbrSortOrder = order || 'manual';
+        try { localStorage.setItem(ABBR_SORT_LS_KEY, abbrSortOrder); } catch (_) {}
+        applyAbbrSortInPlace();
+        renderList();
+    }
+
     function syncInputs() {
         const items = [];
         document.querySelectorAll('#list-abbr .gl-item').forEach((el) => {
@@ -277,14 +305,31 @@
         `).join('');
     }
 
-    function open() { renderList(); document.getElementById('abbr-modal').style.display = 'flex'; }
+    function open() {
+        const sel = document.getElementById('abbr-sort-select');
+        if (sel) sel.value = abbrSortOrder;
+        applyAbbrSortInPlace();
+        renderList();
+        document.getElementById('abbr-modal').style.display = 'flex';
+    }
     function close() { document.getElementById('abbr-modal').style.display = 'none'; }
-    function addItem() { syncInputs(); abbrList.push({ key: '', val: '' }); renderList(); }
+    function addItem() {
+        syncInputs();
+        abbrList.push({ key: '', val: '' });
+        renderList();
+        const rows = document.querySelectorAll('#list-abbr .gl-item');
+        const last = rows[rows.length - 1];
+        if (last) {
+            last.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            last.querySelector('.gl-key')?.focus();
+        }
+    }
     function removeItem(idx) { syncInputs(); abbrList.splice(idx, 1); renderList(); }
 
     async function saveFromModal() {
         syncInputs();
         abbrList = abbrList.filter((i) => (i.key || '').trim() !== '');
+        applyAbbrSortInPlace();
         await save();
         close();
         global.showToast('Đã lưu Bảng Viết Tắt (toàn web)!');
@@ -294,6 +339,7 @@
         load, save, getList, setList,
         isComposing: () => isIMEComposing,
         expandTarget,
+        setSortOrder,
         open, close, addItem, removeItem, saveFromModal
     };
 })(window);
