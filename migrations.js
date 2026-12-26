@@ -16,7 +16,7 @@
         notesLayout: 'grid', notesTextColor: '#e2e8f0', notesBgOpacity: 0.16,
         notes: [
             { id: 'note_1', title: 'Ghi chú nhanh 1', content: 'Mỗi OU có dữ liệu tách biệt hoàn toàn giữa 4 chuyên mục.', align: 'left' },
-            { id: 'note_2', title: 'Ghi chú nhanh 2', content: 'Ghim tối đa 5 OU lên Trang chủ; các OU còn lại nằm gọn trong mục "Các OU khác".', align: 'left' },
+            { id: 'note_2', title: 'Ghi chú nhanh 2', content: 'Hiển thị trực tiếp tối đa 20 OU (tối đa 4 OU/hàng) trên Trang chủ; các OU còn lại nằm gọn trong mục "Các OU khác".', align: 'left' },
             { id: 'note_3', title: 'Ghi chú nhanh 3', content: 'Dùng nút Sao lưu (.zip) để tải bản Toàn web hoặc Cốt lõi (chuẩn sẵn cho Google Drive).', align: 'left' }
         ]
     };
@@ -146,7 +146,7 @@
         const name = String(raw?.name || 'OU Mới');
         return {
             id, name, icon: raw?.icon || '',
-            pinned: raw?.pinned !== undefined ? Boolean(raw.pinned) : (idx < 5),
+            pinned: raw?.pinned !== undefined ? Boolean(raw.pinned) : (idx < 20),
             order: raw?.order ?? idx,
             createdAt: raw?.createdAt || Date.now(), updatedAt: raw?.updatedAt || Date.now(),
             hubConfig: normalizeOUHubConfig(raw?.hubConfig, name),

@@ -68,42 +68,53 @@
         } catch (_) {}
     }
 
-    function syncVisibleComposerToDraftObj() {
-        if (currentSubView === 'flow') {
-            const inp = document.getElementById('mf-compose-input');
-            const key = getDraftKey('flow');
-            if (inp && key) {
-                const val = inp.value || '';
-                if ((flowDrafts[key] || '') !== val) {
-                    if (val) flowDrafts[key] = val; else delete flowDrafts[key];
-                    draftsLsDirty = true; draftsDbDirty = true;
-                }
-            }
-        } else if (currentSubView === 'theme') {
-            const inp = document.getElementById('mf-tf-compose-input');
-            const key = getDraftKey('theme');
-            if (inp && key) {
-                const val = inp.value || '';
-                if ((flowDrafts[key] || '') !== val) {
-                    if (val) flowDrafts[key] = val; else delete flowDrafts[key];
-                    draftsLsDirty = true; draftsDbDirty = true;
-                }
-            }
+    function getComposerEl(target) {
+        return document.getElementById(target === 'flow' ? 'mf-compose-input' : 'mf-tf-compose-input');
+    }
+
+    // CHỈ lưu nháp vào đúng khóa đã gắn trên phần tử <textarea> (inp.dataset.draftKey)
+    // -> Tuyệt đối không bao giờ rò rỉ nháp từ Flow/Theme/OU này sang Flow/Theme/OU khác!
+    function syncComposerByBoundKey(target) {
+        const inp = getComposerEl(target);
+        if (!inp) return;
+        const boundKey = inp.dataset.draftKey || '';
+        if (!boundKey) return;
+        const val = inp.value || '';
+        if ((flowDrafts[boundKey] || '') !== val) {
+            if (val) flowDrafts[boundKey] = val;
+            else delete flowDrafts[boundKey];
+            draftsLsDirty = true;
+            draftsDbDirty = true;
         }
+    }
+
+    function detachComposerDraft(target) {
+        const inp = getComposerEl(target);
+        if (!inp) return;
+        syncComposerByBoundKey(target);
+        inp.dataset.draftKey = '';
+        inp.value = '';
+        inp.style.height = '';
+        inp.style.overflowY = 'hidden';
+        lastCaretPos[target] = 0;
+    }
+
+    function syncVisibleComposerToDraftObj() {
+        syncComposerByBoundKey('flow');
+        syncComposerByBoundKey('theme');
     }
 
     function persistFlowDraftsNow(syncOnly = false, force = false) {
         if (draftLsTimer) { clearTimeout(draftLsTimer); draftLsTimer = null; }
         if (!syncOnly && draftDbTimer) { clearTimeout(draftDbTimer); draftDbTimer = null; }
 
-        // Chốt chặn tuyệt đối: chỉ ghi khi thực sự có thay đổi mới (hoặc force khi xóa nháp)
         if (draftsLsDirty || force) {
             try { localStorage.setItem(FLOW_DRAFTS_LS_KEY, JSON.stringify(flowDrafts)); } catch (_) {}
             draftsLsDirty = false;
         }
         if (!syncOnly && (draftsDbDirty || force)) {
             draftsDbDirty = false;
-            MindGraphDB.setSetting('flowDrafts', flowDrafts).catch(() => {});
+            MindGraphDB.runWithoutDirtyNotify(() => MindGraphDB.setSetting('flowDrafts', flowDrafts)).catch(() => {});
         }
     }
 
@@ -123,8 +134,9 @@
     }
 
     function updateDraftFromComposer(target, inputEl) {
-        const key = getDraftKey(target);
-        if (!key || !inputEl) return;
+        if (!inputEl) return;
+        const key = inputEl.dataset.draftKey || '';
+        if (!key) return;
         const val = inputEl.value || '';
         if ((flowDrafts[key] || '') === val) return;
         if (val) flowDrafts[key] = val;
@@ -133,10 +145,15 @@
     }
 
     function restoreDraftToComposer(target) {
-        const key = getDraftKey(target);
-        const inp = document.getElementById(target === 'flow' ? 'mf-compose-input' : 'mf-tf-compose-input');
+        const inp = getComposerEl(target);
         if (!inp) return;
-        const draftText = (key && typeof flowDrafts[key] === 'string') ? flowDrafts[key] : '';
+        const newKey = getDraftKey(target) || '';
+        // Nếu ô đang giữ khóa cũ khác khóa mới -> lưu nốt khóa cũ trước khi đổi khóa
+        if (inp.dataset.draftKey && inp.dataset.draftKey !== newKey) {
+            syncComposerByBoundKey(target);
+        }
+        inp.dataset.draftKey = newKey;
+        const draftText = (newKey && typeof flowDrafts[newKey] === 'string') ? flowDrafts[newKey] : '';
         inp.value = draftText;
         lastCaretPos[target] = draftText.length;
         if (draftText) scheduleAutoResizeCompose(inp);
@@ -144,7 +161,18 @@
     }
 
     function clearDraftForTarget(target) {
-        const key = getDraftKey(target);
+        const inp = getComposerEl(target);
+        const key = (inp && inp.dataset.draftKey) ? inp.dataset.draftKey : getDraftKey(target);
+        if (!key) return;
+        if (flowDrafts[key] !== undefined) {
+            delete flowDrafts[key];
+            draftsLsDirty = true;
+            draftsDbDirty = true;
+            persistFlowDraftsNow(false, true);
+        }
+    }
+
+    function deleteDraftByKey(key) {
         if (!key) return;
         if (flowDrafts[key] !== undefined) {
             delete flowDrafts[key];
@@ -284,6 +312,8 @@
 
     async function onEnter(ouId) {
         await loadFlowDraftsOnce();
+        detachComposerDraft('flow');
+        detachComposerDraft('theme');
         await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker(); if (global.AudioVault) { global.AudioVault.closeAudioMenu(); global.AudioVault.stopActivePlayback(); }
         activeOuId = ouId; flowFilter = { year: '', month: '', day: '' }; themeFilter = { year: '', month: '', day: '' };
         flowDisplayLimit = 100; themeDisplayLimit = 100;
@@ -317,6 +347,8 @@
         if (!fromHistory && currentSubView !== sub && typeof global.pushCurrentStateToHistory === 'function') {
             global.pushCurrentStateToHistory();
         }
+        detachComposerDraft('flow');
+        detachComposerDraft('theme');
         await flushSave(); hideContextMenu(); exitBulkSelectMode(true); if (global.Stickers) global.Stickers.closePicker(); if (global.AudioVault) { global.AudioVault.closeAudioMenu(); global.AudioVault.stopActivePlayback(); }
         if (global.RichImageTools) global.RichImageTools.deselectRichImage();
         currentSubView = sub;
@@ -1959,7 +1991,6 @@
     }
 
     async function openThemeDirect(themeId, fromHistory = true) {
-        activeThemeId = themeId;
         await switchSubView('theme', fromHistory, themeId);
     }
 
@@ -1967,6 +1998,7 @@
         if (!fromHistory && currentSubView === 'theme' && activeThemeId && activeThemeId !== themeId && typeof global.pushCurrentStateToHistory === 'function') {
             global.pushCurrentStateToHistory();
         }
+        detachComposerDraft('theme');
         await flushSave();
         const theme = mfThemes.find((t) => t.id === themeId) || mfThemes[0];
         if (!theme) return;
@@ -2056,9 +2088,17 @@
                     await MindGraphDB.putMindflowItem(m);
                 }
             }
+            const deletedDraftKey = `theme:${activeOuId}:${th.id}`;
+            const tfInp = getComposerEl('theme');
+            if (tfInp && tfInp.dataset.draftKey === deletedDraftKey) {
+                tfInp.dataset.draftKey = '';
+                tfInp.value = '';
+                tfInp.style.height = '';
+            }
+            deleteDraftByKey(deletedDraftKey);
             mfThemes = mfThemes.filter((t) => t.id !== th.id);
             if (global.ThemeDictionary) await global.ThemeDictionary.refreshForOU(activeOuId);
-            await openTheme(mfThemes[0]?.id);
+            await openTheme(mfThemes[0]?.id, true);
             global.showToast('Đã xóa Theme!');
         });
     }

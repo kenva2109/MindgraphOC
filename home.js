@@ -18,7 +18,11 @@
     let homeEditMode = false, ouEditMode = false;
     let activePortalScope = 'home', bgBackupState = null, pendingBgImageRef = null;
     let activeTextKey = null, activeNoteIdx = null, editingOuId = null, pendingOuIconRef = '';
+    const MAX_HOME_OUS = 20;
     let activeModuleKey = null, pendingModuleIconRef = '';
+    let ouDragEventsBound = false;
+    let ouDragState = null;
+    let suppressNextOuClickUntil = 0;
 
     function getActivePortalConfig(scope) {
         if (scope === 'home') return homeConfig;
@@ -93,14 +97,19 @@
         if (global.DriveSync) global.DriveSync.disconnectGoogle();
     }
 
+    function getOrderedOUs() {
+        const pinned = ousList.filter((o) => o.pinned).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        const unpinned = ousList.filter((o) => !o.pinned).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        return [...pinned, ...unpinned];
+    }
+
     function getPinnedAndOtherOUs() {
-        const pinned = ousList.filter((o) => o.pinned);
-        const unpinned = ousList.filter((o) => !o.pinned);
-        if (ousList.length <= 5) return { displayed: [...pinned, ...unpinned], others: [] };
-        const displayed = pinned.slice(0, 5);
-        if (displayed.length < 5) displayed.push(...unpinned.slice(0, 5 - displayed.length));
-        const displayedIds = new Set(displayed.map((x) => x.id));
-        return { displayed, others: ousList.filter((x) => !displayedIds.has(x.id)) };
+        const ordered = getOrderedOUs();
+        if (ordered.length <= MAX_HOME_OUS) return { displayed: ordered, others: [] };
+        return {
+            displayed: ordered.slice(0, MAX_HOME_OUS),
+            others: ordered.slice(MAX_HOME_OUS)
+        };
     }
 
     async function renderHome() {
@@ -110,29 +119,214 @@
         applyTextStyle(document.getElementById('home-intro'), homeConfig.intro);
 
         const grid = document.getElementById('home-ou-grid');
+        if (!grid) return;
         const { displayed, others } = getPinnedAndOtherOUs();
         const iconSize = homeConfig.ouIconSize || 88;
         const labelColor = homeConfig.ouLabelColor || '#f8fafc';
         const iconUrls = await Promise.all(displayed.map((o) => global.resolveMediaUrl(o.icon)));
 
         let tilesHtml = displayed.map((ou, idx) => `
-            <div class="ou-shortcut-tile" onclick="HomePortal.onOUClick('${ou.id}')" title="Mở OU: ${global.escapeHtml(ou.name)}">
-                <button class="home-inline-edit-btn" onclick="event.stopPropagation(); HomePortal.openOUModal('${ou.id}')">✏️ Sửa</button>
-                ${ou.pinned ? `<span class="ou-pin-dot" title="Đã ghim">📌</span>` : ''}
-                <div class="ou-shortcut-icon" style="width:${iconSize}px; height:${iconSize}px;">${iconUrls[idx] ? `<img src="${iconUrls[idx]}" alt="${global.escapeHtml(ou.name)}">` : DEFAULT_OU_SVG}</div>
+            <div class="ou-shortcut-tile ${ou.pinned ? 'is-pinned-ou' : ''}" data-ou-id="${ou.id}" onclick="HomePortal.onOUClick('${ou.id}')" title="Mở OU: ${global.escapeHtml(ou.name)} (Kéo thả để đổi vị trí)">
+                <button type="button" class="ou-quick-pin-btn ${ou.pinned ? 'is-pinned' : ''}" onclick="event.stopPropagation(); HomePortal.togglePinOU('${ou.id}')" title="${ou.pinned ? 'Bỏ ghim OU này' : 'Ghim OU này lên đầu'}">📌</button>
+                <button type="button" class="ou-drag-handle" data-ou-id="${ou.id}" onclick="event.stopPropagation()" title="Giữ và kéo để sắp xếp thứ tự OU" aria-label="Kéo để sắp xếp OU">⋮⋮</button>
+                <button type="button" class="home-inline-edit-btn ou-tile-edit-btn" onclick="event.stopPropagation(); HomePortal.openOUModal('${ou.id}')">✏️ Sửa</button>
+                <div class="ou-shortcut-icon" style="--ou-icon-sz:${iconSize}px; width:${iconSize}px; height:${iconSize}px;">${iconUrls[idx] ? `<img src="${iconUrls[idx]}" alt="${global.escapeHtml(ou.name)}" draggable="false">` : DEFAULT_OU_SVG}</div>
                 <div class="ou-shortcut-label" style="color:${labelColor};">${global.escapeHtml(ou.name)}</div>
             </div>
         `).join('');
 
         if (others.length > 0) {
-            tilesHtml += `<div class="ou-shortcut-tile ou-action-tile" onclick="HomePortal.openMoreOUsModal()" title="Xem ${others.length} OU còn lại"><div class="ou-shortcut-icon" style="width:${iconSize}px; height:${iconSize}px;">${DEFAULT_MORE_OUS_SVG}</div><div class="ou-shortcut-label" style="color:${labelColor};">Các OU khác (${others.length})</div></div>`;
+            tilesHtml += `<div class="ou-shortcut-tile ou-action-tile" onclick="HomePortal.openMoreOUsModal()" title="Xem ${others.length} OU còn lại"><div class="ou-shortcut-icon" style="--ou-icon-sz:${iconSize}px; width:${iconSize}px; height:${iconSize}px;">${DEFAULT_MORE_OUS_SVG}</div><div class="ou-shortcut-label" style="color:${labelColor};">Các OU khác (${others.length})</div></div>`;
         }
-        tilesHtml += `<div class="ou-shortcut-tile ou-action-tile" onclick="HomePortal.openOUModal(null)" title="Tạo OU mới"><div class="ou-shortcut-icon" style="width:${iconSize}px; height:${iconSize}px;">${DEFAULT_ADD_OU_SVG}</div><div class="ou-shortcut-label" style="color:${labelColor};">Thêm OU</div></div>`;
+        tilesHtml += `<div class="ou-shortcut-tile ou-action-tile" onclick="HomePortal.openOUModal(null)" title="Tạo OU mới"><div class="ou-shortcut-icon" style="--ou-icon-sz:${iconSize}px; width:${iconSize}px; height:${iconSize}px;">${DEFAULT_ADD_OU_SVG}</div><div class="ou-shortcut-label" style="color:${labelColor};">Thêm OU</div></div>`;
 
         const totalTiles = displayed.length + (others.length > 0 ? 1 : 0) + 1;
-        grid.className = totalTiles > 6 ? 'ou-grid cols-4' : 'ou-grid cols-3';
+        const colClass = totalTiles <= 1 ? 'cols-1' : (totalTiles === 2 ? 'cols-2' : (totalTiles === 3 ? 'cols-3' : 'cols-4'));
+        grid.className = `ou-grid ${colClass}`;
         grid.innerHTML = tilesHtml;
+        bindOUDragEventsOnce();
         renderNotesBlock('home', homeConfig);
+    }
+
+    /* ==============================================
+       KÉO THẢ SẮP XẾP OU TRỰC TIẾP (PC CHUỘT + MOBILE/TABLET CẢM ỨNG)
+       ============================================== */
+    function cleanupOUDragVisuals() {
+        if (!ouDragState) return;
+        if (ouDragState.ghostEl) ouDragState.ghostEl.remove();
+        if (ouDragState.sourceTile) ouDragState.sourceTile.classList.remove('ou-dragging-source');
+        document.querySelectorAll('#home-ou-grid .ou-shortcut-tile.ou-drop-target').forEach((el) => el.classList.remove('ou-drop-target'));
+        document.body.classList.remove('ou-dragging-active');
+        ouDragState = null;
+    }
+
+    function createDragGhostFromTile(tile, clientX, clientY) {
+        const rect = tile.getBoundingClientRect();
+        const ghost = tile.cloneNode(true);
+        ghost.className = 'ou-shortcut-tile ou-drag-ghost';
+        ghost.style.width = rect.width + 'px';
+        ghost.style.height = rect.height + 'px';
+        ghost.style.left = '0px';
+        ghost.style.top = '0px';
+        const offsetX = clientX - rect.left;
+        const offsetY = clientY - rect.top;
+        ghost.style.transform = `translate3d(${clientX - offsetX}px, ${clientY - offsetY}px, 0) scale(1.04)`;
+        document.body.appendChild(ghost);
+        return { ghost, offsetX, offsetY };
+    }
+
+    function findDropTargetTile(clientX, clientY, srcOuId) {
+        const tiles = document.querySelectorAll('#home-ou-grid .ou-shortcut-tile[data-ou-id]');
+        for (const t of tiles) {
+            if (t.dataset.ouId === srcOuId) continue;
+            const r = t.getBoundingClientRect();
+            if (clientX >= r.left - 6 && clientX <= r.right + 6 && clientY >= r.top - 6 && clientY <= r.bottom + 6) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    async function reorderOUByDrag(srcOuId, targetOuId) {
+        if (!srcOuId || !targetOuId || srcOuId === targetOuId) return;
+        const ordered = getOrderedOUs();
+        const fromIdx = ordered.findIndex((o) => o.id === srcOuId);
+        const toIdx = ordered.findIndex((o) => o.id === targetOuId);
+        if (fromIdx === -1 || toIdx === -1) return;
+
+        const srcOu = ordered[fromIdx];
+        const targetOu = ordered[toIdx];
+        let pinToastNote = '';
+
+        // Đồng bộ trạng thái ghim nếu người dùng kéo sang vùng ghim / chưa ghim để OU luôn rơi đúng vị trí thả!
+        if (!srcOu.pinned && targetOu.pinned) {
+            const pinnedCount = ordered.filter((o) => o.pinned).length;
+            if (pinnedCount < MAX_HOME_OUS) {
+                srcOu.pinned = true;
+                pinToastNote = ' & đã ghim';
+            }
+        } else if (srcOu.pinned && !targetOu.pinned) {
+            srcOu.pinned = false;
+            pinToastNote = ' & bỏ ghim';
+        }
+
+        ordered.splice(fromIdx, 1);
+        const newTargetIdx = ordered.findIndex((o) => o.id === targetOuId);
+        const insertAt = fromIdx < toIdx ? newTargetIdx + 1 : newTargetIdx;
+        ordered.splice(insertAt, 0, srcOu);
+
+        // Giữ nguyên quy tắc: toàn bộ OU đã ghim ở trước, chưa ghim ở sau, theo đúng thứ tự mới
+        const finalPinned = ordered.filter((o) => o.pinned);
+        const finalUnpinned = ordered.filter((o) => !o.pinned);
+        const finalList = [...finalPinned, ...finalUnpinned];
+        const now = Date.now();
+        finalList.forEach((o, i) => {
+            o.order = i;
+            o.updatedAt = now;
+        });
+
+        ousList = finalList;
+        await MindGraphDB.putOUsBulk(ousList);
+        await renderHome();
+        if (document.getElementById('more-ous-modal')?.style.display === 'flex') await renderMoreOUsList();
+        global.showToast(`Đã sắp xếp "${srcOu.name}"${pinToastNote}!`);
+    }
+
+    function bindOUDragEventsOnce() {
+        if (ouDragEventsBound) return;
+        ouDragEventsBound = true;
+        const grid = document.getElementById('home-ou-grid');
+        if (!grid) return;
+
+        grid.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+            const handle = e.target.closest('.ou-drag-handle');
+            const tile = e.target.closest('.ou-shortcut-tile[data-ou-id]');
+            if (!tile) return;
+
+            // Trên cảm ứng (điện thoại / máy tính bảng): chỉ kéo bằng nút ⋮⋮ để không cản trở cuộn trang & chạm mở OU
+            // Trên chuột máy tính: kéo được bằng cả nút ⋮⋮ lẫn kéo trực tiếp trên ô OU (sau khi di chuyển > 7px)
+            if (!handle) {
+                if (e.pointerType !== 'mouse') return;
+                if (e.target.closest('button')) return;
+            } else {
+                e.preventDefault();
+            }
+
+            const ouId = tile.dataset.ouId;
+            if (!ouId) return;
+
+            ouDragState = {
+                pointerId: e.pointerId,
+                pointerType: e.pointerType,
+                ouId,
+                sourceTile: tile,
+                fromHandle: Boolean(handle),
+                startX: e.clientX,
+                startY: e.clientY,
+                active: false,
+                ghostEl: null,
+                offsetX: 0,
+                offsetY: 0,
+                hoverOuId: null
+            };
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!ouDragState || e.pointerId !== ouDragState.pointerId) return;
+            const dx = e.clientX - ouDragState.startX;
+            const dy = e.clientY - ouDragState.startY;
+            const threshold = ouDragState.fromHandle ? 3 : 8;
+
+            if (!ouDragState.active) {
+                if (Math.hypot(dx, dy) < threshold) return;
+                ouDragState.active = true;
+                const { ghost, offsetX, offsetY } = createDragGhostFromTile(ouDragState.sourceTile, e.clientX, e.clientY);
+                ouDragState.ghostEl = ghost;
+                ouDragState.offsetX = offsetX;
+                ouDragState.offsetY = offsetY;
+                ouDragState.sourceTile.classList.add('ou-dragging-source');
+                document.body.classList.add('ou-dragging-active');
+            }
+
+            if (ouDragState.active) {
+                if (e.cancelable) e.preventDefault();
+                ouDragState.ghostEl.style.transform = `translate3d(${e.clientX - ouDragState.offsetX}px, ${e.clientY - ouDragState.offsetY}px, 0) scale(1.04)`;
+
+                // Cuộn nhẹ nếu kéo sát mép trên/dưới khi có nhiều OU
+                const homeScroller = document.querySelector('#home-view .portal-scroll');
+                if (homeScroller) {
+                    const vh = window.innerHeight;
+                    if (e.clientY < 72) homeScroller.scrollTop -= 14;
+                    else if (e.clientY > vh - 72) homeScroller.scrollTop += 14;
+                }
+
+                const targetTile = findDropTargetTile(e.clientX, e.clientY, ouDragState.ouId);
+                const nextHoverId = targetTile ? targetTile.dataset.ouId : null;
+                if (nextHoverId !== ouDragState.hoverOuId) {
+                    document.querySelectorAll('#home-ou-grid .ou-shortcut-tile.ou-drop-target').forEach((el) => el.classList.remove('ou-drop-target'));
+                    if (targetTile) targetTile.classList.add('ou-drop-target');
+                    ouDragState.hoverOuId = nextHoverId;
+                }
+            }
+        }, { passive: false });
+
+        const finishDrag = async (e) => {
+            if (!ouDragState || e.pointerId !== ouDragState.pointerId) return;
+            const wasActive = ouDragState.active;
+            const srcId = ouDragState.ouId;
+            const targetId = ouDragState.hoverOuId;
+            cleanupOUDragVisuals();
+            if (wasActive) {
+                suppressNextOuClickUntil = Date.now() + 320;
+                if (targetId && targetId !== srcId) {
+                    await reorderOUByDrag(srcId, targetId);
+                }
+            }
+        };
+
+        window.addEventListener('pointerup', finishDrag);
+        window.addEventListener('pointercancel', finishDrag);
     }
 
     function renderNotesBlock(scope, cfg) {
@@ -193,7 +387,7 @@
         }
     }
 
-    function onOUClick(ouId) { if (homeEditMode) openOUModal(ouId); else global.openOU(ouId); }
+    function onOUClick(ouId) { if (Date.now() < suppressNextOuClickUntil) return; if (homeEditMode) openOUModal(ouId); else global.openOU(ouId); }
     function onOUModuleClick(moduleKey) { if (ouEditMode) openModuleModal(moduleKey); else global.navigateTo(moduleKey); }
     function onNoteClick(scope, idx) { if ((scope === 'home' && homeEditMode) || (scope === 'ou' && ouEditMode)) openNoteModal(scope, idx); }
 
@@ -208,7 +402,7 @@
         pendingOuIconRef = ou ? (ou.icon || '') : '';
         document.getElementById('ou-modal-title').innerText = ou ? `✏️ Chỉnh sửa OU: ${ou.name}` : '➕ Tạo OU mới';
         document.getElementById('ou-name-input').value = ou ? ou.name : '';
-        document.getElementById('ou-pinned-input').checked = ou ? Boolean(ou.pinned) : (ousList.filter((x) => x.pinned).length < 5);
+        document.getElementById('ou-pinned-input').checked = ou ? Boolean(ou.pinned) : (ousList.filter((x) => x.pinned).length < MAX_HOME_OUS);
         document.getElementById('ou-icon-size-input').value = homeConfig.ouIconSize || 88;
         document.getElementById('ou-icon-size-val').innerText = (homeConfig.ouIconSize || 88) + 'px';
         document.getElementById('btn-ou-delete').style.display = ou ? 'inline-block' : 'none';
@@ -239,8 +433,8 @@
         const name = document.getElementById('ou-name-input').value.trim();
         if (!name) { global.openModalAlert('Vui lòng nhập tên OU!'); return; }
         let pinned = document.getElementById('ou-pinned-input').checked;
-        if (pinned && ousList.filter((x) => x.pinned && x.id !== editingOuId).length >= 5) {
-            global.openModalAlert('Trang chủ chỉ ghim tối đa 5 OU. Hãy bỏ ghim 1 OU khác trước.');
+        if (pinned && ousList.filter((x) => x.pinned && x.id !== editingOuId).length >= MAX_HOME_OUS) {
+            global.openModalAlert(`Trang chủ chỉ ghim tối đa ${MAX_HOME_OUS} OU. Hãy bỏ ghim 1 OU khác trước.`);
             pinned = false;
         }
         homeConfig.ouIconSize = parseInt(document.getElementById('ou-icon-size-input').value, 10) || 88;
@@ -304,10 +498,16 @@
     async function togglePinOU(ouId) {
         const ou = ousList.find((x) => x.id === ouId);
         if (!ou) return;
-        if (!ou.pinned && ousList.filter((x) => x.pinned).length >= 5) { global.openModalAlert('Đã ghim đủ 5 OU. Hãy bỏ ghim 1 OU khác trước.'); return; }
-        ou.pinned = !ou.pinned; ou.updatedAt = Date.now();
+        if (!ou.pinned && ousList.filter((x) => x.pinned).length >= MAX_HOME_OUS) {
+            global.openModalAlert(`Đã ghim đủ ${MAX_HOME_OUS} OU. Hãy bỏ ghim 1 OU khác trước.`);
+            return;
+        }
+        ou.pinned = !ou.pinned;
+        ou.updatedAt = Date.now();
         await MindGraphDB.putOU(ou);
-        await renderHome(); await renderMoreOUsList();
+        await renderHome();
+        if (document.getElementById('more-ous-modal')?.style.display === 'flex') await renderMoreOUsList();
+        global.showToast(ou.pinned ? `📌 Đã ghim "${ou.name}" lên đầu Trang chủ` : `Đã bỏ ghim "${ou.name}"`);
     }
 
     function openBgModal(scope = 'home') {

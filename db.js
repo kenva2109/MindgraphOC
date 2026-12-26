@@ -274,7 +274,7 @@
                 const prev = ouMap.get(co.id);
                 tx.objectStore('ous').put(MigrationEngine.normalizeOU({
                     id: co.id, name: co.name, order: co.order ?? idx,
-                    pinned: prev ? prev.pinned : (co.pinned ?? idx < 5),
+                    pinned: prev ? prev.pinned : (co.pinned ?? idx < 20),
                     icon: prev ? prev.icon : '',
                     hubConfig: prev ? prev.hubConfig : undefined,
                     mindgraphSettings: prev ? prev.mindgraphSettings : undefined,
